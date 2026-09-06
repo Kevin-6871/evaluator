@@ -38,6 +38,8 @@ struct TestCaseResult {
 	double wallTimeMs    = 0.0;  // 墙钟用时 (ms)
 	size_t peakMemBytes  = 0;    // 峰值专用内存 (bytes)
 	int    verdict       = JudgeVerdict::OK; // JudgeVerdict
+	QString expectedOutput;      // 正解输出 (规范化后, 供评测详情差异比较)
+	QString actualOutput;        // 实际输出 (规范化后)
 };
 
 // ==================== 评测限制参数 ====================

@@ -36,6 +36,9 @@
 #include <QSlider>
 #include <QListWidget>
 #include <QStackedWidget>
+#include <QSplitter>
+#include <QMessageBox>
+#include <QHeaderView>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -45,6 +48,7 @@
 
 #include "md.hpp"
 #include "evaluator.hpp"
+#include "difftool.hpp"
 
 // ==================== 1. DPI 自适应文本框 ====================
 class CustomLineEdit :public QLineEdit {
@@ -288,6 +292,134 @@ QKeySequenceEdit *m_browseHotEdit;
 QKeySequenceEdit *m_settingsHotEdit;
 };
 // ==================== 6. Mica 核心窗口 ====================
+// ==================== 5b. 差异比较窗口 (仿 VS Code, 左正解/右实际, 按词红绿) ====================
+class DiffWindow :public QDialog {
+  public:
+	explicit DiffWindow(const QString &title, const QString &expected, const QString &actual,
+						const QString &meta = QString(), QWidget *parent = nullptr)
+	: QDialog(parent) {
+		setWindowTitle(title);
+		setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint);
+		setWindowModality(Qt::NonModal);
+		setAttribute(Qt::WA_DeleteOnClose);
+		resize(1000, 620);
+
+		QVBoxLayout *v = new QVBoxLayout(this);
+		QString legendText = meta.isEmpty()
+			? QString("红 = 正解独有 · 绿 = 实际独有")
+			: meta + "　　红 = 正解独有 · 绿 = 实际独有";
+		QLabel *legend = new QLabel(legendText, this);
+		legend->setStyleSheet("color:#888;");
+		v->addWidget(legend);
+
+		QVector<difftool::DiffRun> leftRuns, rightRuns;
+		difftool::computeDiff(expected, actual, &leftRuns, &rightRuns);
+
+		QSplitter *split = new QSplitter(this);
+		split->addWidget(makePane(QStringLiteral("正解输出"), leftRuns, false));
+		split->addWidget(makePane(QStringLiteral("实际输出"), rightRuns, true));
+		split->setSizes({ 480, 480 });
+		v->addWidget(split, 1);
+	}
+
+  private:
+	// 生成带标题的单侧输出窗格; isRight=true 用绿色(新增), false 用红色(被删)
+	static QTextEdit *makePane(const QString &caption, const QVector<difftool::DiffRun> &runs, bool isRight) {
+		QWidget *box = new QWidget;
+		QVBoxLayout *bl = new QVBoxLayout(box);
+		bl->setContentsMargins(0, 0, 0, 0);
+		bl->setSpacing(2);
+		QLabel *cap = new QLabel(caption, box);
+		cap->setStyleSheet("font-weight:bold;");
+		QTextEdit *te = new QTextEdit(box);
+		te->setReadOnly(true);
+		te->setLineWrapMode(QTextEdit::NoWrap);
+		QFont f = te->font();
+		f.setFamily("Consolas");
+		f.setStyleHint(QFont::Monospace);
+		f.setPointSize(10);
+		te->setFont(f);
+		bl->addWidget(cap);
+		bl->addWidget(te, 1);
+
+		QTextCharFormat plain, del, add;
+		del.setBackground(QColor(255, 214, 214));       // 红底
+		del.setForeground(QColor(150, 20, 20));
+		add.setBackground(QColor(206, 240, 210));       // 绿底
+		add.setForeground(QColor(20, 90, 40));
+		QTextCursor cur(te->document());
+		for (const difftool::DiffRun &r : runs) {
+			if (isRight ? r.added : r.removed)
+				cur.insertText(r.text, isRight ? add : del);
+			else
+				cur.insertText(r.text, plain);
+		}
+		return te;
+	}
+};
+
+// ==================== 5c. 测试点列表窗口 (点开→差异窗口) ====================
+class CaseListDialog :public QDialog {
+  public:
+	explicit CaseListDialog(const QString &caseName, const QVector<TestCaseResult> &results,
+							QWidget *parent = nullptr)
+	: QDialog(parent), m_results(results) {
+		setWindowTitle(QStringLiteral("评测详情 — ") + caseName);
+		setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint);
+		setWindowModality(Qt::NonModal);
+		setAttribute(Qt::WA_DeleteOnClose);
+		resize(680, 440);
+
+		QVBoxLayout *v = new QVBoxLayout(this);
+		QLabel *hint = new QLabel(QString("共 %1 个测试点, 单击任意项查看正解/实际输出差异").arg(results.size()), this);
+		hint->setStyleSheet("color:#888;");
+		v->addWidget(hint);
+
+		m_list = new QListWidget(this);
+		for (const TestCaseResult &r : results) {
+			const QString verdict = JudgeVerdict::toString(r.verdict);
+			const QString item = QString("测试点 %1　%2　[%3]　OJ %4 ms　峰值 %5 MB")
+				.arg(r.index)
+				.arg(r.inputFile)
+				.arg(verdict)
+				.arg(r.ojTimeMs, 0, 'f', 1)
+				.arg(r.peakMemBytes / 1048576.0, 0, 'f', 1);
+			QListWidgetItem *li = new QListWidgetItem(item, m_list);
+			li->setData(Qt::UserRole, r.index);
+			QColor c(120, 120, 120);
+			switch (r.verdict) {
+			case JudgeVerdict::AC:  c = QColor(0, 130, 60); break;
+			case JudgeVerdict::WA:  c = QColor(200, 40, 40); break;
+			case JudgeVerdict::TLE_CPU:
+			case JudgeVerdict::TLE_WALL:
+			case JudgeVerdict::MLE: c = QColor(200, 120, 20); break;
+			default: break;
+			}
+			li->setForeground(c);
+		}
+		connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem *it) {
+			const int idx = it->data(Qt::UserRole).toInt();
+			for (const TestCaseResult &r : m_results) {
+				if (r.index != idx) continue;
+				const QString title = QString("测试点 %1 — %2 [%3]")
+					.arg(r.index).arg(r.inputFile).arg(JudgeVerdict::toString(r.verdict));
+				const QString meta = QString("OJ %1 ms · 峰值 %2 MB · %3")
+					.arg(r.ojTimeMs, 0, 'f', 1)
+					.arg(r.peakMemBytes / 1048576.0, 0, 'f', 1)
+					.arg(r.inputFile);
+				DiffWindow *w = new DiffWindow(title, r.expectedOutput, r.actualOutput, meta, this);
+				w->show();
+			}
+		});
+		v->addWidget(m_list, 1);
+	}
+
+  private:
+	QVector<TestCaseResult> m_results;
+	QListWidget *m_list;
+};
+
+// ==================== 6. Mica 核心窗口 ====================
 class MicaWindow :public QMainWindow {
   public:
 	MicaWindow(QWidget *parent = nullptr) :QMainWindow(parent) {
@@ -408,6 +540,9 @@ class MicaWindow :public QMainWindow {
 			bool evalOk = m_core->evaluateGroups(m_currentSource,flags,core,
 				limits,
 				compileOut,tableOut,results);
+			m_lastResults = results;
+			m_lastCaseBase = QFileInfo(m_currentSource).baseName();
+			m_hasResults = true;
 			appendOutput(compileOut);
 			if (!evalOk) {
 				appendOutput("编译错误 (CE)\n");
@@ -444,6 +579,11 @@ class MicaWindow :public QMainWindow {
 		connect(m_calibBtn,&QPushButton::clicked,this,[this]() {
 			refreshCalibration();
 		});
+		m_detailBtn = new QPushButton("评测详情",this);
+		m_detailBtn->setToolTip("查看最近一次评测各测试点的正解/实际输出差异 (按词红绿).");
+		connect(m_detailBtn,&QPushButton::clicked,this,[this]() {
+			openDetails();
+		});
 
 		// 参数说明 (悬停提示)
 		limitLabel->setToolTip("题目标准时限(ms),以参考机刻度计.\n"
@@ -476,6 +616,7 @@ class MicaWindow :public QMainWindow {
 		QHBoxLayout *buttonRow = new QHBoxLayout();
 		buttonRow->setSpacing(8);
 		buttonRow->addStretch();
+		buttonRow->addWidget(m_detailBtn);
 		buttonRow->addWidget(m_calibBtn);
 		buttonRow->addWidget(m_settingsBtn);
 		buttonRow->addWidget(m_runBtn);
@@ -518,6 +659,7 @@ class MicaWindow :public QMainWindow {
 	CustomLineEdit *m_memLimitEdit;
 	CustomLineEdit *m_refFactorEdit;
 	QPushButton *m_calibBtn;
+	QPushButton *m_detailBtn;
 	QTextEdit *m_outputEdit;
 	QPushButton *m_settingsBtn;
 	QShortcut *m_runShortcut = nullptr;
@@ -527,6 +669,9 @@ class MicaWindow :public QMainWindow {
 	SettingsData m_settings;
 	QString m_currentSource;
 	double m_lastRefFactor = myd::kDefaultRefFactor;
+	QVector<TestCaseResult> m_lastResults;   // 最近一次评测的测试点结果 (供评测详情)
+	QString m_lastCaseBase;                  // 最近评测源文件基名 (窗口标题用)
+	bool m_hasResults = false;               // 是否已产生评测结果
 	EvaluatorCore *m_core;
 
 	void refreshCalibration() {
@@ -588,6 +733,19 @@ class MicaWindow :public QMainWindow {
 		SettingsDialog *dlg = new SettingsDialog(&m_settings, this);
 		connect(dlg, &QDialog::finished, this, [this](int) { applySettings(); });
 		dlg->setAttribute(Qt::WA_DeleteOnClose);
+		dlg->show();
+	}
+
+	void openDetails() {
+		if (!m_hasResults) {
+			QMessageBox::information(this,"评测详情","尚无评测结果。请先点击「开始评测」后再查看详情。");
+			return;
+		}
+		if (m_lastResults.isEmpty()) {
+			QMessageBox::information(this,"评测详情","最近一次评测未产生测试点结果 (可能编译失败或无测试数据)。");
+			return;
+		}
+		CaseListDialog *dlg = new CaseListDialog(m_lastCaseBase, m_lastResults, this);
 		dlg->show();
 	}
 

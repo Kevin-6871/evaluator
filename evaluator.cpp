@@ -622,9 +622,10 @@ r.ojTimeMs = myd::OJTimer::getInstance().toOJTime(r.cpuTimeMs);
 if (!ok) {
 r.verdict = JudgeVerdict::RUN_ERR;
 } else if (v == JudgeVerdict::OK) {
-// 答案比对
+// 答案比对 (同时采集正解/实际输出, 供 GUI 评测详情差异比较)
 QFile outF(m_testDir + base + ".out");
 QFile ansF(m_testDir + base + ".ans");
+QString outText, ansText;
 if (!outF.exists()) {
 r.verdict = JudgeVerdict::WA;   // 无输出
 } else if (ans[i].isEmpty() || !ansF.exists()) {
@@ -634,12 +635,14 @@ noans++;
    ansF.open(QIODevice::ReadOnly | QIODevice::Text)) {
 QTextStream os(&outF);
 QTextStream as(&ansF);
-QString outText = os.readAll().trimmed();
-QString ansText = as.readAll().trimmed();
+outText = os.readAll().trimmed();
+ansText = as.readAll().trimmed();
 r.verdict = (outText == ansText) ? JudgeVerdict::AC : JudgeVerdict::WA;
 } else {
 r.verdict = JudgeVerdict::WA;
 }
+r.actualOutput = outText;
+r.expectedOutput = ansText;
 } else {
 r.verdict = v;   // TLE_CPU / TLE_WALL / MLE / RUN_ERR
 }

@@ -2,9 +2,9 @@ QT += widgets core
 
 CONFIG += c++17
 
-SOURCES += main.cpp md.cpp evaluator.cpp
+SOURCES += main.cpp md.cpp evaluator.cpp difftool.cpp
 
-HEADERS += md.hpp evaluator.hpp
+HEADERS += md.hpp evaluator.hpp difftool.hpp
 
 LIBS += -ldwmapi -lpsapi
 LIBS += -luser32 -ladvapi32

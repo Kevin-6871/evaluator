@@ -12,6 +12,7 @@
 - **自适应宽度表格**：评测结果以表格输出，列宽随内容自适应（CJK 按双列宽计）。
 - **设置子窗口 + 持久化**：参考机因子、TLE/MEM 硬线比例、热键等配置持久化到 `./mboj_config.json`（当前目录不可写时回退 `%AppData%`，双写镜像、按 `savedAt` 取较新者同步）。
 - **Mica 界面**：主窗口使用 Windows 11 Mica 背景 + 半透卡片。
+- **评测详情差异比较**：评测后点「评测详情」进入测试点列表，点任意一项弹出左右分栏窗口——左侧正解输出、右侧实际输出，**按词比较红绿高亮**（仿 VS Code）。
 - **独立 selftest 工具**：`agent-use/selftest.exe`（静态链接、内嵌用例）可脱离 GUI 回归评测链路。
 
 ## 构建
@@ -66,15 +67,26 @@ selftest.exe <用例目录>                  # 或指定目录
 
 退出码 0 表示全部通过；目标设备需可用的 g++（`toolchain/bin/g++.exe` 或 PATH）。
 
+## 评测详情（差异比较）
+
+一次评测后点击「评测详情」（在「重新校准」左侧）：
+
+1. 弹出**测试点列表窗口**：每个测试点显示序号、输入文件名、判定（AC 绿 / WA 红 / TLE·MLE 橙）与 OJ 用时、峰值内存。
+2. 单击任意测试点，弹出**差异比较窗口**：左侧为正解输出、右侧为实际输出（等宽字体、不换行），按**词**对齐——仅正解存在的词红底、仅实际存在的词绿底，其余原样显示。
+
+```text
+红 = 正解独有 · 绿 = 实际独有
+```
+
 ## 目录结构
 
 ```
-main.cpp               GUI（Mica 主窗 + 设置子窗 + 输入框样式）
+main.cpp               GUI（Mica 主窗 + 设置子窗 + 评测详情/差异窗口 + 输入框样式）
 evaluator.cpp/.hpp     编译/运行/判题核心（Job Object 零开销限制、多组探测）
 md.cpp/.hpp            OJTimer 速度因子校准、CPU/内存计时
-selftest.cpp/.hpp      无头自测
+difftool.cpp/.hpp      按词 LCS 差异算法（评测详情红绿着色）
 testcases/             用例（AplusB / Gcd / TimeLimit / SleepTest / MemLimit / MemTest ...）
-agent-use/             开发期辅助文件（git 忽略）
+agent-use/             开发期辅助文件（git 忽略，含独立 selftest 工具源码）
 ```
 
 ## 判定模型
