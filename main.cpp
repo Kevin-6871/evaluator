@@ -39,6 +39,8 @@
 #include <QSplitter>
 #include <QMessageBox>
 #include <QHeaderView>
+#include <QTableWidget>
+#include <QAbstractItemView>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -334,11 +336,7 @@ class DiffWindow :public QDialog {
 		QTextEdit *te = new QTextEdit(box);
 		te->setReadOnly(true);
 		te->setLineWrapMode(QTextEdit::NoWrap);
-		QFont f = te->font();
-		f.setFamily("Consolas");
-		f.setStyleHint(QFont::Monospace);
-		f.setPointSize(10);
-		te->setFont(f);
+		// 不覆盖字体: 跟随应用全局字号 (系统字号, 主窗等宽字体 Cascadia Code/Consolas)
 		bl->addWidget(cap);
 		bl->addWidget(te, 1);
 
@@ -371,21 +369,28 @@ class CaseListDialog :public QDialog {
 		resize(680, 440);
 
 		QVBoxLayout *v = new QVBoxLayout(this);
-		QLabel *hint = new QLabel(QString("共 %1 个测试点, 单击任意项查看正解/实际输出差异").arg(results.size()), this);
+		QLabel *hint = new QLabel(QString("共 %1 个测试点, 单击任意行查看正解/实际输出差异").arg(results.size()), this);
 		hint->setStyleSheet("color:#888;");
 		v->addWidget(hint);
 
-		m_list = new QListWidget(this);
-		for (const TestCaseResult &r : results) {
-			const QString verdict = JudgeVerdict::toString(r.verdict);
-			const QString item = QString("测试点 %1　%2　[%3]　OJ %4 ms　峰值 %5 MB")
-				.arg(r.index)
-				.arg(r.inputFile)
-				.arg(verdict)
-				.arg(r.ojTimeMs, 0, 'f', 1)
-				.arg(r.peakMemBytes / 1048576.0, 0, 'f', 1);
-			QListWidgetItem *li = new QListWidgetItem(item, m_list);
-			li->setData(Qt::UserRole, r.index);
+		// 真表格列: 解决竖列对齐问题 (测试点/输入文件/判定/用时/内存)
+		m_table = new QTableWidget(results.size(), 5, this);
+		m_table->setHorizontalHeaderLabels({"测试点", "输入文件", "判定", "OJ 用时(ms)", "峰值(MB)"});
+		m_table->verticalHeader()->setVisible(false);
+		m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+		m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+		m_table->setAlternatingRowColors(true);
+		m_table->horizontalHeader()->setStretchLastSection(false);
+		m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+		m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);   // 输入文件列自动占满
+		m_table->setColumnWidth(0, 58);
+		m_table->setColumnWidth(2, 58);
+		m_table->setColumnWidth(3, 96);
+		m_table->setColumnWidth(4, 78);
+
+		for (int i = 0; i < results.size(); ++i) {
+			const TestCaseResult &r = results[i];
 			QColor c(120, 120, 120);
 			switch (r.verdict) {
 			case JudgeVerdict::AC:  c = QColor(0, 130, 60); break;
@@ -395,9 +400,28 @@ class CaseListDialog :public QDialog {
 			case JudgeVerdict::MLE: c = QColor(200, 120, 20); break;
 			default: break;
 			}
-			li->setForeground(c);
+			QTableWidgetItem *idxItem = new QTableWidgetItem(QString::number(r.index));
+			idxItem->setData(Qt::UserRole, r.index);
+			idxItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+			QTableWidgetItem *fileItem = new QTableWidgetItem(r.inputFile);
+			QTableWidgetItem *verdictItem = new QTableWidgetItem(JudgeVerdict::toString(r.verdict));
+			verdictItem->setForeground(c);
+			verdictItem->setTextAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
+			QTableWidgetItem *ojItem = new QTableWidgetItem(QString::number(r.ojTimeMs, 'f', 1));
+			ojItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+			QTableWidgetItem *memItem = new QTableWidgetItem(
+				QString("%1").arg(r.peakMemBytes / 1048576.0, 0, 'f', 1));
+			memItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+			m_table->setItem(i, 0, idxItem);
+			m_table->setItem(i, 1, fileItem);
+			m_table->setItem(i, 2, verdictItem);
+			m_table->setItem(i, 3, ojItem);
+			m_table->setItem(i, 4, memItem);
 		}
-		connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem *it) {
+		connect(m_table, &QTableWidget::cellClicked, this, [this](int row, int) {
+			if (row < 0 || row >= m_table->rowCount()) return;
+			QTableWidgetItem *it = m_table->item(row, 0);
+			if (!it) return;
 			const int idx = it->data(Qt::UserRole).toInt();
 			for (const TestCaseResult &r : m_results) {
 				if (r.index != idx) continue;
@@ -411,12 +435,12 @@ class CaseListDialog :public QDialog {
 				w->show();
 			}
 		});
-		v->addWidget(m_list, 1);
+		v->addWidget(m_table, 1);
 	}
 
   private:
 	QVector<TestCaseResult> m_results;
-	QListWidget *m_list;
+	QTableWidget *m_table;
 };
 
 // ==================== 6. Mica 核心窗口 ====================
