@@ -378,16 +378,15 @@ class CaseListDialog :public QDialog {
 		m_table->setHorizontalHeaderLabels({"测试点", "输入文件", "判定", "OJ 用时(ms)", "峰值(MB)"});
 		m_table->verticalHeader()->setVisible(false);
 		m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-		m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
-		m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+		m_table->setSelectionMode(QAbstractItemView::NoSelection);   // 不保留蓝色选中驻留标记
 		m_table->setAlternatingRowColors(true);
 		m_table->horizontalHeader()->setStretchLastSection(false);
 		m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
 		m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);   // 输入文件列自动占满
-		m_table->setColumnWidth(0, 58);
-		m_table->setColumnWidth(2, 58);
-		m_table->setColumnWidth(3, 96);
-		m_table->setColumnWidth(4, 78);
+		m_table->setColumnWidth(0, 72);   // 测试点
+		m_table->setColumnWidth(2, 58);   // 判定
+		m_table->setColumnWidth(3, 118);  // OJ 用时(ms)
+		m_table->setColumnWidth(4, 94);   // 峰值(MB)
 
 		for (int i = 0; i < results.size(); ++i) {
 			const TestCaseResult &r = results[i];

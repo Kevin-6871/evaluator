@@ -72,7 +72,7 @@ const QString pad(width - w, QLatin1Char(' '));
 return rightAlign ? pad + s : s + pad;
 }
 
-// 生成自适应宽度的评测结果表格
+// 生成自适应宽度的评测结果表格 (盒式边框, 等宽字体下对齐无撕裂)
 QString buildResultTable(const QVector<TestCaseResult> &results) {
 const int cols = 8;
 QStringList header;
@@ -102,30 +102,30 @@ for (const QStringList &row : grid)
 widths[c] = w;
 }
 
+// 数据行: │ + 每格 [空格+内容(补宽W)+空格] + │ ; 净宽 = W+2
+const auto dataLine = [&](const QStringList &row) {
+QString line = "│";
+for (int c = 0; c < cols; ++c)
+    line += " " + padTo(row[c], widths[c], rightAlign[c]) + " │";
+return line;
+};
+// 分隔线: 角/交叉字符 + 每格 (W+2) 个 ─ ; 与数据行总宽一致
+const auto borderLine = [&](const QString &l, const QString &x, const QString &r) {
+QString line = l;
+for (int c = 0; c < cols; ++c) {
+    if (c > 0) line += x;
+    line += QString(widths[c] + 2, QChar(0x2500));
+}
+return line + r;
+};
+
 QString out;
-for (int i = 0; i < grid.size(); ++i) {
-const QStringList &row = grid[i];
-QString line;
-for (int c = 0; c < cols; ++c) {
-    if (c > 0) line += " | ";
-    line += padTo(row[c], widths[c], rightAlign[c]);
-}
-out += line + "\n";
-if (i == 0) {
-    QString sep;
-    for (int c = 0; c < cols; ++c) {
-        if (c > 0) sep += "-+-";
-        sep += QString(widths[c], QLatin1Char('-'));
-    }
-    out += sep + "\n";
-}
-}
-QString sep;
-for (int c = 0; c < cols; ++c) {
-if (c > 0) sep += "-+-";
-sep += QString(widths[c], QLatin1Char('-'));
-}
-out += sep + "\n";
+out += borderLine("┌", "┬", "┐") + "\n";
+out += dataLine(grid[0]) + "\n";
+out += borderLine("├", "┼", "┤") + "\n";
+for (int i = 1; i < grid.size(); ++i)
+    out += dataLine(grid[i]) + "\n";
+out += borderLine("└", "┴", "┘") + "\n";
 return out;
 }
 
