@@ -169,15 +169,23 @@ QDir(m_testDir).removeRecursively();
 
 QString EvaluatorCore::resolveCompiler() {
 #ifdef Q_OS_WIN
-for (const char* cand : COMPILER_CANDIDATES) {
-if (QFileInfo::exists(cand)) return QString::fromLocal8Bit(cand);
-}
-// 便携: 与可执行文件同级的 toolchain/bin/g++.exe
+// 1) 便携: 与可执行文件同级的 toolchain/bin/g++.exe (README 约定, 最高优先)
 if (QCoreApplication::instance()) {
 const QString bundled = QCoreApplication::applicationDirPath() + "/toolchain/bin/g++.exe";
 if (QFileInfo::exists(bundled)) return bundled;
 }
+// 2) 用户环境里 Qt 自带的工具链候选
+for (const char* cand : COMPILER_CANDIDATES) {
+if (QFileInfo::exists(cand)) return QString::fromLocal8Bit(cand);
+}
+// 3) PATH 中真实搜索 g++.exe → 返回绝对路径。
+//    不能只返回裸名 "g++": GUI 程序继承的是系统/用户注册的环境 PATH,
+//    终端会话里临时加的路径不会继承; 且裸名经 CreateProcess 搜索顺序解析,
+//    失败时无法确定具体用了哪个编译器。
+const QString fromPath = QStandardPaths::findExecutable("g++.exe");
+if (!fromPath.isEmpty()) return fromPath;
 #endif
+// 4) 最后手段: 裸名, 交由系统按 PATH 解析
 return QString("g++");
 }
 
@@ -240,11 +248,20 @@ output += "编译命令: " + compiler + " " + args.join(" ") + "\n";
 QProcess proc;
 proc.setWorkingDirectory(m_testDir);
 proc.start(compiler, args);
-proc.waitForFinished(-1);
+if (!proc.waitForFinished(-1)) {
+// 启动失败 (典型: 候选都不存在且 PATH 里也没有 g++) —— 必须显式报错, 不能当作编译成功
+output += QString("编译失败: 无法启动编译器 \"%1\" (%2)\n").arg(compiler, proc.errorString());
+output += "请将 g++ 加入系统 PATH, 或在程序同级放置 toolchain/bin/g++.exe\n";
+return false;
+}
 QString stdOut = proc.readAllStandardOutput();
 QString stdErr = proc.readAllStandardError();
 output += stdOut + stdErr;
 
+if (proc.exitStatus() == QProcess::CrashExit) {
+output += "编译失败: 编译器异常退出\n";
+return false;
+}
 return (proc.exitCode() == 0);
 }
 // ==================== wrapper 编译 (带缓存) ====================
