@@ -52,6 +52,12 @@
 #include "evaluator.hpp"
 #include "difftool.hpp"
 
+// 判词 → GUI 显示标签: OK (未评测/跳过) 一律不显示 "OK", 用 "—" 占位
+static QString verdictLabel(int verdict) {
+	return (verdict == JudgeVerdict::OK) ? QStringLiteral("—") : JudgeVerdict::toString(verdict);
+}
+
+
 // ==================== 1. DPI 自适应文本框 ====================
 class CustomLineEdit :public QLineEdit {
   public:
@@ -403,7 +409,7 @@ class CaseListDialog :public QDialog {
 			idxItem->setData(Qt::UserRole, r.index);
 			idxItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
 			QTableWidgetItem *fileItem = new QTableWidgetItem(r.inputFile);
-			QTableWidgetItem *verdictItem = new QTableWidgetItem(JudgeVerdict::toString(r.verdict));
+			QTableWidgetItem *verdictItem = new QTableWidgetItem(verdictLabel(r.verdict));
 			verdictItem->setForeground(c);
 			verdictItem->setTextAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
 			QTableWidgetItem *ojItem = new QTableWidgetItem(QString::number(r.ojTimeMs, 'f', 1));
@@ -425,7 +431,7 @@ class CaseListDialog :public QDialog {
 			for (const TestCaseResult &r : m_results) {
 				if (r.index != idx) continue;
 				const QString title = QString("测试点 %1 — %2 [%3]")
-					.arg(r.index).arg(r.inputFile).arg(JudgeVerdict::toString(r.verdict));
+					.arg(r.index).arg(r.inputFile).arg(verdictLabel(r.verdict));
 				const QString meta = QString("OJ %1 ms · 峰值 %2 MB · %3")
 					.arg(r.ojTimeMs, 0, 'f', 1)
 					.arg(r.peakMemBytes / 1048576.0, 0, 'f', 1)
@@ -572,7 +578,7 @@ class MicaWindow :public QMainWindow {
 				m_runBtn->setEnabled(true);
 				return;
 			}
-			appendOutput(tableOut);
+			appendResultTable(results);
 
 			appendOutput("\n==================== 评测结束 ====================\n\n");
 			m_runBtn->setEnabled(true);
@@ -775,6 +781,79 @@ class MicaWindow :public QMainWindow {
 	void appendOutput(const QString &text) {
 		m_outputEdit->moveCursor(QTextCursor::End);
 		m_outputEdit->insertPlainText(text);
+		m_outputEdit->moveCursor(QTextCursor::End);
+	}
+
+	void appendResultTable(const QVector<TestCaseResult> &results) {
+		// 评测结果改用 GitHub markdown 风格 HTML 表格, 交给 QTextEdit 富文本渲染:
+		// 列宽/边框/对齐全部由布局引擎负责, 彻底摆脱等宽字符手工对齐导致的撕裂
+		const bool dark = isDarkMode();
+		const QString headBg   = dark ? "#2d333b" : "#f6f8fa";
+		const QString headText = dark ? "#ffffff" : "#24292f";
+		const QString cellBg   = "#ffffff";   // 正文统一白底
+		const QString cellText = "#24292f";   // 白底上钉死深色文字 (暗色模式文档文字是白色, 必须显式覆盖)
+		const QString cGreen  = "#1a7f37";    // AC
+		const QString cRed    = "#cf222e";    // WA
+		const QString cPurple = "#8250df";    // RE
+		const QString cBlue   = "#0969da";    // TLE/MLE/OLE
+		const QString cOrange = "#bc4c00";    // CE
+		const QString cGray   = "#57606a";    // 其它/OK
+		
+		auto esc = [](const QString &s) {
+			QString r = s;
+			r.replace("&", "&amp;");
+			r.replace("<", "&lt;");
+			r.replace(">", "&gt;");
+			return r;
+		};
+		auto vc = [&](int v) {
+			switch (v) {
+				case JudgeVerdict::AC:      return cGreen;
+				case JudgeVerdict::WA:      return cRed;
+				case JudgeVerdict::RUN_ERR: return cPurple;
+				case JudgeVerdict::TLE_CPU:
+				case JudgeVerdict::TLE_WALL:
+				case JudgeVerdict::MLE:     return cBlue;
+				case JudgeVerdict::CE:      return cOrange;
+				default:                    return cGray;
+			}
+		};
+		auto cell = [&](const QString &txt, const QString &align, const QString &color = QString()) {
+			const QString c = color.isEmpty() ? cellText : color;
+			return QString("<td align=\"%1\" style=\"background-color:%2;color:%3;\">%4</td>")
+				.arg(align, cellBg, c, esc(txt));
+		};
+		
+		QString html;
+		html += QStringLiteral("<table border=\"1\" cellspacing=\"0\" cellpadding=\"6\">");
+		auto th = [&](const QString &t) {
+			return QString("<th style=\"background-color:%1;color:%2;\">%3</th>")
+				.arg(headBg, headText, esc(t));
+		};
+		html += QStringLiteral("<tr>") + th("组号") + th("输入文件") + th("答案文件") + th("CPU(ms)")
+		      + th("OJ(ms)") + th("墙钟(ms)") + th("内存(MB)") + th("结果") + QStringLiteral("</tr>");
+		for (int i = 0; i < results.size(); ++i) {
+			const TestCaseResult &r = results[i];
+			// OK = 正常完成但未比对答案 (未评测/跳过): 不显示 "OK", 用 "—" 占位
+			const QString label = verdictLabel(r.verdict);
+			html += QStringLiteral("<tr>");
+			html += cell(QString::number(r.index), "right");
+			html += cell(r.inputFile, "left");
+			html += cell(r.ansFile, "left");
+			html += cell(QString::number(r.cpuTimeMs, 'f', 3), "right");
+			html += cell(QString::number(r.ojTimeMs, 'f', 3), "right");
+			html += cell(QString::number(r.wallTimeMs, 'f', 3), "right");
+			html += cell(QString::number(r.peakMemBytes / 1048576.0, 'f', 2), "right");
+			html += QString("<td align=\"center\" style=\"background-color:%1;color:%2;\"><b>%3</b></td>")
+				.arg(cellBg, vc(r.verdict), esc(label));
+			html += QStringLiteral("</tr>");
+		}
+		html += QStringLiteral("</table>");
+		
+		m_outputEdit->moveCursor(QTextCursor::End);
+		m_outputEdit->insertHtml(html);
+		m_outputEdit->moveCursor(QTextCursor::End);
+		m_outputEdit->insertPlainText("\n");
 		m_outputEdit->moveCursor(QTextCursor::End);
 	}
 
