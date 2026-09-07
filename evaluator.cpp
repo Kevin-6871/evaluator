@@ -163,13 +163,28 @@ EvaluatorCore::EvaluatorCore(const QString &exeDir)
   m_wrapperCpuLimitMs(-1.0), m_wrapperWallLimitMs(-1.0) {
 }
 
+void EvaluatorCore::setCompilerPath(const QString &path) {
+	m_compilerPath = path;
+}
+
 EvaluatorCore::~EvaluatorCore() {
 QDir(m_testDir).removeRecursively();
 }
 
 QString EvaluatorCore::resolveCompiler() {
+// 0) 用户通过 --gcc-path 显式指定的编译器路径 (最高优先)
+if (!m_compilerPath.isEmpty()) {
+QString fullPath = m_compilerPath;
+// 如果传入的是目录而非完整 exe 路径，自动补全 g++.exe
+if (!fullPath.endsWith(".exe", Qt::CaseInsensitive)) {
+if (!fullPath.endsWith('/') && !fullPath.endsWith('\\'))
+fullPath += '/';
+fullPath += "g++.exe";
+}
+if (QFileInfo::exists(fullPath)) return fullPath;
+}
 #ifdef Q_OS_WIN
-// 1) 便携: 与可执行文件同级的 toolchain/bin/g++.exe (README 约定, 最高优先)
+// 1) 便携: 与可执行文件同级的 toolchain/bin/g++.exe (README 约定, 次高优先)
 if (QCoreApplication::instance()) {
 const QString bundled = QCoreApplication::applicationDirPath() + "/toolchain/bin/g++.exe";
 if (QFileInfo::exists(bundled)) return bundled;

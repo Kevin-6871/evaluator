@@ -56,6 +56,9 @@ class EvaluatorCore {
 	explicit EvaluatorCore(const QString &exeDir);
 	~EvaluatorCore();
 
+	// 设置用户指定的编译器路径 (如 "C:/msys64/ucrt64/bin/g++.exe")
+	void setCompilerPath(const QString &path);
+
 	// 解析可用的 C++ 编译器（优先用户工具链，回退 PATH 中 g++）
 	QString resolveCompiler();
 
@@ -112,6 +115,7 @@ class EvaluatorCore {
 
 	QString m_exeDir;
 	QString m_testDir;
+	QString m_compilerPath;  // 用户通过 --gcc-path 指定的编译器路径
 
 	// wrapper 缓存
 	bool   m_wrapperReady;
