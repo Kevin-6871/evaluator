@@ -1,18 +1,16 @@
 name: Windows Build & Release
 
 on:
-  # 手动触发，需要输入 tag 和可选的 release 名称
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release 的 Git 标签（例如 v1.0.0，务必与现有或期望的标签一致）'
+        description: 'Release 的 Tag 标签 (v x.x.x)'
         required: true
         default: 'manual-release'
       release_name:
-        description: 'Release 标题（留空则自动使用 tag）'
+        description: 'Release 标题(可选)'
         required: false
         default: ''
-  # tag 推送时自动触发
   push:
     tags:
       - 'v*'
@@ -21,6 +19,8 @@ jobs:
   build:
     name: Build with MSVC 2022
     runs-on: windows-2022
+    permissions:
+      contents: write
 
     env:
       QT_VERSION: 6.8.2
@@ -32,7 +32,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0   # 需要完整历史以获取 tag 信息
+          fetch-depth: 0
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -83,13 +83,42 @@ jobs:
             }
           }
 
+      # 重命名可执行文件并打包为 zip 和 7z
+      - name: Prepare release archives
+        shell: pwsh
+        run: |
+          $releaseDir = "$env:RELEASE_DIR"
+          $targetExe = "evaluator.exe"
+          # 重命名 QT.exe -> evaluator.exe
+          Rename-Item -Path (Join-Path $releaseDir "$env:EXE_NAME") -NewName $targetExe -Force
+
+          # 创建 zip 压缩包
+          $zipFile = "evaluator-windows-x64.zip"
+          Compress-Archive -Path "$releaseDir\*" -DestinationPath $zipFile -CompressionLevel Optimal -Force
+
+          # 创建 7z 压缩包 (使用 7z 命令行)
+          $7zFile = "evaluator-windows-x64.7z"
+          # 检查 7z.exe 路径 (通常在 Program Files 或已被加入 PATH)
+          $7zPath = (Get-Command 7z -ErrorAction SilentlyContinue).Source
+          if (-not $7zPath) {
+            $7zPath = "C:\Program Files\7-Zip\7z.exe"
+          }
+          if (Test-Path $7zPath) {
+            & $7zPath a -t7z -mx=9 $7zFile "$releaseDir\*" -r
+          } else {
+            Write-Host "::warning::7z not found, skipping 7z archive."
+          }
+
+          # 将压缩包路径存入环境变量，供后续上传使用
+          echo "ZIP_FILE=$zipFile" >> $env:GITHUB_ENV
+          echo "SEVENZ_FILE=$7zFile" >> $env:GITHUB_ENV
+
       - name: Upload artifact (for debugging)
         uses: actions/upload-artifact@v4
         with:
           name: QtBuild-Windows-msvc2022
           path: ${{ env.RELEASE_DIR }}
 
-      # ---------- 读取 Release 说明文件 ----------
       - name: Read release body from explain.txt
         id: read_body
         shell: pwsh
@@ -97,7 +126,6 @@ jobs:
           $bodyFile = "./explain.txt"
           if (Test-Path $bodyFile) {
             $content = Get-Content $bodyFile -Raw
-            # 写入 GITHUB_OUTPUT 以支持多行
             echo "BODY<<EOF" >> $env:GITHUB_OUTPUT
             echo "$content" >> $env:GITHUB_OUTPUT
             echo "EOF" >> $env:GITHUB_OUTPUT
@@ -106,10 +134,8 @@ jobs:
             echo "BODY=" >> $env:GITHUB_OUTPUT
           }
 
-      # ---------- 创建 Release 并上传资产 ----------
       - name: Create Release and Upload Assets
         uses: softprops/action-gh-release@v2
-        # 手动触发时要求 tag 输入不为空；tag 推送时自动触发
         if: |
           (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '') ||
           startsWith(github.ref, 'refs/tags/')
@@ -118,9 +144,9 @@ jobs:
           name: ${{ github.event.inputs.release_name || github.event.inputs.tag || github.ref_name }}
           body: ${{ steps.read_body.outputs.BODY }}
           files: |
-            ${{ env.RELEASE_DIR }}/*
+            ${{ env.ZIP_FILE }}
+            ${{ env.SEVENZ_FILE }}
           token: ${{ secrets.GITHUB_TOKEN }}
           draft: false
           prerelease: false
-          # 如果希望覆盖同名已存在的 Release，取消下面注释：
           # overwrite: true
