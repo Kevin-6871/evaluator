@@ -6,7 +6,7 @@
 
 - **多组评测**：自动探测同目录下 `aaa-1.in / aaa-1.out`、`aaa_2.in / aaa_2.out`（支持 `-` 与 `_` 分隔符混用，最多 100 组）逐组运行并汇总；无编号的单样例 `aaa.in / aaa.out` 亦可作为 1 组。
 - **源码文件流自动改写**：`aaa.cpp` 内 `freopen("source.in", ...)` / `freopen("source.out", ...)` 会被自动改写为与源文件同名（`aaa.in` / `aaa.out`）。
-- **零开销双时限**：基于 Windows Job Object —— `JOB_OBJECT_LIMIT_PROCESS_TIME` 做 CPU 软限即杀，`WaitForSingleObject` 单次阻塞等待做墙钟硬限（防休眠/IO 卡死），**无轮询开销**。
+- **低开销双时限**：基于 Windows Job Object —— CPU 软限用 `JOB_OBJECT_LIMIT_JOB_TIME` 作业级用户态累计时间强制，wrapper 低开销轮询 `JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.TotalUserTime`（作业级用户态累计时间）+ 墙钟做硬限（防休眠/IO 卡死），超限即 `TerminateJobObject`。
 - **内存动态限制 + 超限杀死**：`JOB_OBJECT_LIMIT_JOB_MEMORY` 内存硬线，超限分配失败/进程被杀；峰值内存由 `PeakJobMemoryUsed` 一次性测量，超过软限判 MLE。
 - **参考机因子**：单一因子 `refFactor = IPC × GHz`（默认 3）定义参考算力，`refIPS = refFactor × 1e8`；经 4 域（整型/浮点/内存/分支）指令吞吐校准，把本地用户态 CPU 时间折算为 OJ 预估用时。
 - **盒式边框结果表格**：评测结果以盒式边框表格输出（┌┬┐├┼┤ 等），列宽随内容自适应（CJK 按双列宽计），全局等宽字体下对齐无撕裂。

@@ -304,10 +304,11 @@ HANDLE job = CreateJobObjectW(NULL, NULL);
 JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = {};
 jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 
-// CPU 软限 → 进程级用户态时间硬限 (零开销, OS 到点即杀)
+// CPU 软限 -> 作业级用户态累计时间硬限 (JOB_OBJECT_LIMIT_JOB_TIME)
+// 注意: PerJobUserTimeLimit 是"追加"语义, 系统会把已累计时间加到限制上
 if (cpuLimitMs > 0.0) {
-    jeli.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_TIME;
-    jeli.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart = (long long)(cpuLimitMs * 10000.0);
+    jeli.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_TIME;
+    jeli.BasicLimitInformation.PerJobUserTimeLimit.QuadPart = (long long)(cpuLimitMs * 10000.0);
 }
 // 内存硬杀线 (零开销, OS 级提交内存上限)
 if (memLimitBytes > 0) {
@@ -334,29 +335,81 @@ if (core >= 0) {
 ResumeThread(pi.hThread);
 CloseHandle(pi.hThread);
 
-// ---- 零开销执行 ----
-// TLE_CPU: JOB_OBJECT_LIMIT_PROCESS_TIME 由 OS 到点终止进程 (无轮询)
-// TLE_WALL: 单次阻塞等待墙钟硬限 (防休眠/IO 卡死)
+// ---- 低开销轮询执行 ----
+// TLE_CPU: 轮询 JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.TotalUserTime, 超限即判定
+// TLE_WALL: 轮询 GetTickCount 墙钟, 超限即判定
 // 内存:   JOB_OBJECT_LIMIT_JOB_MEMORY 由 OS 限制提交内存 (无轮询)
+// 两类超时均由 wrapper 主动 TerminateJobObject 终止作业
 DWORD runStart = GetTickCount();
 int verdict = 0;
-DWORD hardMs = (wallLimitMs > 0.0) ? (DWORD)wallLimitMs : INFINITE;
-if (WaitForSingleObject(pi.hProcess, hardMs) == WAIT_TIMEOUT) {
-    if (job) TerminateJobObject(job, 1);
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    verdict = 2;
+double t = 0.0;
+double wallMs = 0.0;
+
+while (true) {
+    DWORD waitResult = WaitForSingleObject(pi.hProcess, 0);
+    if (waitResult == WAIT_OBJECT_0) {
+        // 进程自然退出
+        break;
+    }
+
+    // 墙钟检查 (轮询, 无阻塞等待)
+    wallMs = (double)(DWORD)(GetTickCount() - runStart);
+    if (wallLimitMs > 0.0 && wallMs >= wallLimitMs) {
+        if (job) TerminateJobObject(job, 1);
+        verdict = 2;  // TLE_WALL
+        break;
+    }
+
+    // CPU 时间检查 (作业级用户态累计时间, 100ns 单位) —— 读取 Job Object 记账
+    if (cpuLimitMs > 0.0 && job) {
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION bai = {};
+        if (QueryInformationJobObject(job, JobObjectBasicAccountingInformation,
+            &bai, sizeof(bai), NULL)) {
+            ULARGE_INTEGER tr;
+            tr.LowPart = bai.TotalUserTime.LowPart;
+            tr.HighPart = bai.TotalUserTime.HighPart;
+            t = tr.QuadPart / 10000.0;  // 100ns -> ms
+            if (t >= cpuLimitMs) {
+                if (job) TerminateJobObject(job, 1);
+                verdict = 1;  // TLE_CPU
+                break;
+            }
+        }
+    }
+
+    Sleep(25);  // 低开销轮询间隔
 }
 
-FILETIME c, e, k, u;
-GetProcessTimes(pi.hProcess, &c, &e, &k, &u);
-ULARGE_INTEGER tr;
-tr.LowPart = u.dwLowDateTime;
-tr.HighPart = u.dwHighDateTime;
-double t = tr.QuadPart / 10000.0;
-if (cpuLimitMs > 0.0 && t >= cpuLimitMs) {
-    verdict = 1;   // TLE_CPU 优先: 进程用户态已超 CPU 软限 (即使墙钟先到)
+// 进程若仍在运行 (因超时被 TerminateJobObject), 等待其彻底退出
+if (WaitForSingleObject(pi.hProcess, 5000) == WAIT_TIMEOUT) {
+    WaitForSingleObject(pi.hProcess, INFINITE);   // 极端兜底
 }
-double wallMs = (double)(DWORD)(GetTickCount() - runStart);
+
+// 最终用户态时间: 优先读 Job Object 记账 (含所有子进程), 失败回退 GetProcessTimes
+if (job) {
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION bai = {};
+    if (QueryInformationJobObject(job, JobObjectBasicAccountingInformation,
+        &bai, sizeof(bai), NULL)) {
+        ULARGE_INTEGER tr;
+        tr.LowPart = bai.TotalUserTime.LowPart;
+        tr.HighPart = bai.TotalUserTime.HighPart;
+        t = tr.QuadPart / 10000.0;
+    }
+}
+if (t == 0.0) {
+    FILETIME c, e, k, u;
+    if (GetProcessTimes(pi.hProcess, &c, &e, &k, &u)) {
+        ULARGE_INTEGER tr;
+        tr.LowPart = u.dwLowDateTime;
+        tr.HighPart = u.dwHighDateTime;
+        t = tr.QuadPart / 10000.0;
+    }
+}
+
+// TLE_CPU 优先: 用户态已超 CPU 软限即改判 TLE_CPU (即使墙钟先到)
+if (cpuLimitMs > 0.0 && t >= cpuLimitMs && verdict != 1)
+    verdict = 1;
+
 CloseHandle(pi.hProcess);
 
 unsigned long long m = 0;
@@ -374,8 +427,7 @@ if (f) {
     fclose(f);
 }
 return 0;
-}
-)").arg(core)
+})").arg(core)
 .arg(QString::number(cpuLimitMs, 'f', 3))
 .arg(QString::number(wallLimitMs, 'f', 3))
 .arg((qulonglong)memLimitBytes)

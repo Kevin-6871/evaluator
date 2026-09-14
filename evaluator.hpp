@@ -8,9 +8,10 @@
 #include <cstddef>
 
 // ==================== 判题结论定义 ====================
-// 双时限模型 (DOMjudge 思路):
-//   软时限(CPU): 看门狗轮询 GetProcessTimes 用户态时间, 到点终结 → TLE_CPU
-//   硬时限(墙钟): wrapper 墙钟超时 → TerminateJobObject → TLE_WALL (防休眠/IO 卡死)
+// 时间限制模型 (DOMjudge 思路):
+//   CPU 软限: wrapper 轮询 Job Object 记账 (JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.TotalUserTime,
+//              作业级用户态累计时间), 超限即 TerminateJobObject → TLE_CPU
+//   硬时限(墙钟): wrapper 轮询 GetTickCount 墙钟, 超限即 TerminateJobObject → TLE_WALL (防休眠/IO 卡死)
 //   内存限制: 运行后比对峰值专用内存 (PeakJobMemoryUsed) > 限制 → MLE
 namespace JudgeVerdict {
 enum Verdict {

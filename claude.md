@@ -4,7 +4,7 @@
 
 ## 项目概述
 - Qt6 的 Windows 本地 C++ OJ 评测器：对单个 C++ 源文件做**多组数据评测**（探测 `aaa-N.in/.out` 或 `aaa_N.in/.out`，N=1..100），逐组输出 CPU/OJ 用时、峰值内存与 AC/WA/TLE/MLE 判定，自适应宽度表格汇总 + 综合评价。
-- 双时限模型（DOMjudge 思路）：软时限看用户态 CPU（看门狗轮询 GetProcessTimes），硬时限看墙钟（Job Object Terminate 防卡死）；内存用 Job Object 峰值专用内存。
+- 双时限模型（DOMjudge 思路）：CPU 软限看作业级用户态累计时间（wrapper 轮询 `JobObjectBasicAccountingInformation.TotalUserTime`），硬时限看墙钟（wrapper 轮询墙钟，超限 `TerminateJobObject` 防卡死）；内存用 Job Object 峰值专用内存。
 - 参考机因子 `refFactor = IPC × GHz`，经 4 域校准得到速度因子，把本地 CPU 时间折算 OJ 预估用时。
 
 ## 目录与文件职责
