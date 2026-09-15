@@ -13,46 +13,51 @@
 //              作业级用户态累计时间), 超限即 TerminateJobObject → TLE_CPU
 //   硬时限(墙钟): wrapper 轮询 GetTickCount 墙钟, 超限即 TerminateJobObject → TLE_WALL (防休眠/IO 卡死)
 //   内存限制: 运行后比对峰值专用内存 (PeakJobMemoryUsed) > 限制 → MLE
-namespace JudgeVerdict {
-enum Verdict {
-	OK       = 0,  // 正常完成 (尚未比对答案)
-	TLE_CPU  = 1,  // 用户态CPU时间超过软时限
-	TLE_WALL = 2,  // 墙钟超过硬时限
-	RUN_ERR  = 3,  // 运行层错误 (wrapper 启动失败等)
-	MLE      = 4,  // 峰值专用内存超过内存限制
-	AC       = 5,  // 答案正确 (比对通过)
-	WA       = 6,  // 答案错误 / 缺少输出 / 缺少答案
-	CE       = 7,  // 编译错误
-};
+namespace JudgeVerdict
+{
+	enum Verdict
+	{
+		OK = 0,		  // 正常完成 (尚未比对答案)
+		TLE_CPU = 1,  // 用户态CPU时间超过软时限
+		TLE_WALL = 2, // 墙钟超过硬时限
+		RUN_ERR = 3,  // 运行层错误 (wrapper 启动失败等)
+		MLE = 4,	  // 峰值专用内存超过内存限制
+		AC = 5,		  // 答案正确 (比对通过)
+		WA = 6,		  // 答案错误 / 缺少输出 / 缺少答案
+		CE = 7,		  // 编译错误
+	};
 
-// 判词 → 表格展示用短标签
-QString toString(int verdict);
-}
+	// 判词 → 表格展示用短标签
+	QString toString(int verdict);
+} // namespace JudgeVerdict
 
 // ==================== 单组测试结果 ====================
-struct TestCaseResult {
-	int    index         = 0;    // 组号 (1..N)
-	QString inputFile;           // 输入文件名 (如 aaa-1.in / aaa_2.in)
-	QString ansFile;             // 答案文件名 (如 aaa-1.out / aaa_3.out)
-	double cpuTimeMs     = 0.0;  // 本地用户态 CPU 时间 (ms)
-	double ojTimeMs      = 0.0;  // 折算 OJ 预估用时 (ms) = cpu × 速度因子
-	double wallTimeMs    = 0.0;  // 墙钟用时 (ms)
-	size_t peakMemBytes  = 0;    // 峰值专用内存 (bytes)
-	int    verdict       = JudgeVerdict::OK; // JudgeVerdict
-	QString expectedOutput;      // 正解输出 (规范化后, 供评测详情差异比较)
-	QString actualOutput;        // 实际输出 (规范化后)
+struct TestCaseResult
+{
+	int index = 0;					// 组号 (1..N)
+	QString inputFile;				// 输入文件名 (如 aaa-1.in / aaa_2.in)
+	QString ansFile;				// 答案文件名 (如 aaa-1.out / aaa_3.out)
+	double cpuTimeMs = 0.0;			// 本地用户态 CPU 时间 (ms)
+	double ojTimeMs = 0.0;			// 折算 OJ 预估用时 (ms) = cpu × 速度因子
+	double wallTimeMs = 0.0;		// 墙钟用时 (ms)
+	size_t peakMemBytes = 0;		// 峰值专用内存 (bytes)
+	int verdict = JudgeVerdict::OK; // JudgeVerdict
+	QString expectedOutput;			// 正解输出 (规范化后, 供评测详情差异比较)
+	QString actualOutput;			// 实际输出 (规范化后)
 };
 
 // ==================== 评测限制参数 ====================
-struct JudgeLimits {
-	double ojLimitMs    = 1000.0;  // OJ 标准时限 (参考机刻度, ms)
-	double tleHardScale = 1.5;     // TLE 硬线比例: 墙钟硬时限 = CPU 软限 × 此值
-	size_t memLimitMB   = 256;     // 内存软限 (MB), 峰值超过判 MLE
-	double memHardScale = 1.5;     // MEM 硬线比例: 内存硬杀线 = 软限 × 此值
+struct JudgeLimits
+{
+	double ojLimitMs = 1000.0; // OJ 标准时限 (参考机刻度, ms)
+	double tleHardScale = 1.5; // TLE 硬线比例: 墙钟硬时限 = CPU 软限 × 此值
+	size_t memLimitMB = 256;   // 内存软限 (MB), 峰值超过判 MLE
+	double memHardScale = 1.5; // MEM 硬线比例: 内存硬杀线 = 软限 × 此值
 };
 
 // ==================== 编译+运行+判题核心声明 ====================
-class EvaluatorCore {
+class EvaluatorCore
+{
   public:
 	explicit EvaluatorCore(const QString &exeDir);
 	~EvaluatorCore();
@@ -68,8 +73,7 @@ class EvaluatorCore {
 	//   aaa.cpp 内 freopen("source.in", ...) → freopen("aaa.in", ...)
 	//   aaa.cpp 内 freopen("source.out", ...) → freopen("aaa.out", ...)
 	// (当 baseName == "source" 时改写为空操作, 保持旧单样例流程兼容)
-	bool compile(const QString &srcPath, const QString &flags, QString &output,
-				 const QString &outputBaseName = QString());
+	bool compile(const QString &srcPath, const QString &flags, QString &output, const QString &outputBaseName = QString());
 
 	// 用 wrapper 运行 source.exe，测量用户态 CPU 时间与峰值内存，并比对答案 (AC/WA)。
 	// limits.ojLimitMs     = OJ 标准时限 (参考机刻度, ms)
@@ -78,8 +82,7 @@ class EvaluatorCore {
 	// limits.memHardScale  = MEM 硬线比例 (内存硬杀线 = 软限 × 比例)
 	// 内部把 OJ 时限换算成本地 CPU 限额: localLimit = ojLimit / speedFactor
 	// 输出: cpuTimeMs=用户态CPU时间(ms), wallTimeMs=墙钟时长(ms), peakMem=峰值专用内存
-	bool run(int core, const JudgeLimits &limits,
-			 double &cpuTimeMs, double &wallTimeMs, size_t &peakMem, QString &output, int &verdict);
+	bool run(int core, const JudgeLimits &limits, double &cpuTimeMs, double &wallTimeMs, size_t &peakMem, QString &output, int &verdict);
 
 	// ---------- 多组评测 (新) ----------
 	// 探测 <base>-N.in / <base>_N.in 与 <base>-N.out / <base>_N.out (N=1..100)。
@@ -94,33 +97,27 @@ class EvaluatorCore {
 	//            运行被评测程序 (读 aaa.in, 写 aaa.out), 与 aaa.ans 比对
 	//   4. 汇总成表格输出到 tableText, 每组成绩写入 results
 	// compileOut 返回编译过程/结果文本; 返回 false 表示编译失败 (CE)。
-	bool evaluateGroups(const QString &srcPath, const QString &flags, int core,
-						const JudgeLimits &limits,
-						QString &compileOut, QString &tableText,
-						QVector<TestCaseResult> &results);
+	bool evaluateGroups(const QString &srcPath, const QString &flags, int core, const JudgeLimits &limits, QString &compileOut, QString &tableText, QVector<TestCaseResult> &results);
 
   private:
 	// 编译 wrapper (带缓存: 同一实例参数不变时只编译一次)
 	// memLimitBytes = 内存硬杀线 (bytes), 传入 JOB_OBJECT_LIMIT_JOB_MEMORY
-	bool ensureWrapper(int core, double cpuLimitMs, double wallLimitMs, size_t memLimitBytes,
-					   const QString &exeName, QString &output);
+	bool ensureWrapper(int core, double cpuLimitMs, double wallLimitMs, size_t memLimitBytes, const QString &exeName, QString &output);
 
 	// 运行 <exeBase>.exe (须已 ensureWrapper), 测量 CPU/墙钟/峰值内存, 返回 wrapper 层判词 (0..4)
 	// memSoftMB = 内存软限 (MB), 用于结束后判定 MLE
-	bool runPrepared(const QString &exeBase, size_t memSoftMB,
-					 double &cpuTimeMs, double &wallTimeMs, size_t &peakMem,
-					 QString &output, int &verdict);
+	bool runPrepared(const QString &exeBase, size_t memSoftMB, double &cpuTimeMs, double &wallTimeMs, size_t &peakMem, QString &output, int &verdict);
 
 	// 把 destCpp 内 "source.in"/"source.out" 字符串改写为 "<baseName>.in"/"<baseName>.out"
 	static void rewriteSourceStreams(const QString &destCpp, const QString &baseName);
 
 	QString m_exeDir;
 	QString m_testDir;
-	QString m_compilerPath;  // 用户通过 --gcc-path 指定的编译器路径
+	QString m_compilerPath; // 用户通过 --gcc-path 指定的编译器路径
 
 	// wrapper 缓存
-	bool   m_wrapperReady;
-	int    m_wrapperCore;
+	bool m_wrapperReady;
+	int m_wrapperCore;
 	double m_wrapperCpuLimitMs;
 	double m_wrapperWallLimitMs;
 	size_t m_wrapperMemLimitBytes;

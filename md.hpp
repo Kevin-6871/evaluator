@@ -9,24 +9,30 @@
 #include <cstdint>
 #include <cstdio>
 
-#if defined(_MSC_VER)    // for _mm_mfence / sqrtf
-#include <intrin.h>      // MSVC
+#if defined(_MSC_VER) // for _mm_mfence / sqrtf
+#include <intrin.h>	  // MSVC
 #else
-#include <x86intrin.h>   // GCC/MinGW
+#include <x86intrin.h> // GCC/MinGW
 #endif
 
-static_assert(sizeof(void*) == 8 && sizeof(DWORD_PTR) == 8,
-			  "This library requires 64-bit Windows");
+static_assert(sizeof(void *) == 8 && sizeof(DWORD_PTR) == 8, "This library requires 64-bit Windows");
 
-namespace myd {
+namespace myd
+{
 
 	// 用户态 CPU 计时器
-	class CPUTimer {
-	public:
-		CPUTimer() : start_tsc(0), elapsed_cpu_ms(0.0), freq_ns(0.0) {}
+	class CPUTimer
+	{
+	  public:
+		CPUTimer() : start_tsc(0), elapsed_cpu_ms(0.0), freq_ns(0.0)
+		{
+		}
 		void mark();
-		double getCPUTimeMs() const { return elapsed_cpu_ms; }
-	private:
+		double getCPUTimeMs() const
+		{
+			return elapsed_cpu_ms;
+		}
+	  private:
 		uint64_t start_tsc;
 		double elapsed_cpu_ms;
 		double freq_ns;
@@ -34,24 +40,31 @@ namespace myd {
 	};
 
 	// 内存峰值统计器 (Private Bytes)
-	class MemTracker {
-	public:
-		MemTracker() : peak_private_bytes(0) {}
+	class MemTracker
+	{
+	  public:
+		MemTracker() : peak_private_bytes(0)
+		{
+		}
 		void mark();
-		size_t getPeakPrivateBytes() const { return peak_private_bytes; }
-	private:
+		size_t getPeakPrivateBytes() const
+		{
+			return peak_private_bytes;
+		}
+	  private:
 		size_t peak_private_bytes;
 		static size_t getCurrentPrivateBytes();
 	};
 
 	// CPU 亲和性管理
-	class CoreBinder {
-	public:
+	class CoreBinder
+	{
+	  public:
 		explicit CoreBinder(int coreID = -1);
 		~CoreBinder();
-		CoreBinder(const CoreBinder&) = delete;
-		CoreBinder& operator=(const CoreBinder&) = delete;
-	private:
+		CoreBinder(const CoreBinder &) = delete;
+		CoreBinder &operator=(const CoreBinder &) = delete;
+	  private:
 		DWORD_PTR oldMask;
 		bool bound;
 	};
@@ -66,17 +79,24 @@ namespace myd {
 	//   3. 参考刻度: refIPS = refFactor × 1e8, GUI 可配置 (refFactor = IPC × GHz)。
 	//   4. 因子: factor_d = ips_d / refIPS; 综合 = 4 域几何平均。toOJTime(t) = t × 综合因子。
 
-	enum class OJDomain : int { IntALU = 0, FloatMath = 1, MemOps = 2, Branch = 3 };
+	enum class OJDomain : int
+	{
+		IntALU = 0,
+		FloatMath = 1,
+		MemOps = 2,
+		Branch = 3
+	};
 
 	// 校准结果
-	struct OJTimerResult {
-		double speedFactor  = 1.0;             // 综合因子 (4 域几何平均)
-		double refIPS       = 0.0;             // 参考机每秒指令数
-		double domainFactor[4] = {1.0,1.0,1.0,1.0}; // 各域因子
-		double domainIPS[4]    = {0.0,0.0,0.0,0.0}; // 各域实测每秒指令
-		double domainCPUMs[4]  = {0.0,0.0,0.0,0.0}; // 各域采用的(最优)本地用户态CPU时间
-		double calibWallMs  = 0.0;             // 校准总耗时(墙钟)
-		bool   stable       = false;           // 是否得到有效因子
+	struct OJTimerResult
+	{
+		double speedFactor = 1.0;					   // 综合因子 (4 域几何平均)
+		double refIPS = 0.0;						   // 参考机每秒指令数
+		double domainFactor[4] = {1.0, 1.0, 1.0, 1.0}; // 各域因子
+		double domainIPS[4] = {0.0, 0.0, 0.0, 0.0};	   // 各域实测每秒指令
+		double domainCPUMs[4] = {0.0, 0.0, 0.0, 0.0};  // 各域采用的(最优)本地用户态CPU时间
+		double calibWallMs = 0.0;					   // 校准总耗时(墙钟)
+		bool stable = false;						   // 是否得到有效因子
 	};
 
 	// 默认参考机因子: IPC × GHz = 3.0 (等价 IPC=1 × GHz=3), 参考指令数 = factor × 1e8
@@ -89,25 +109,32 @@ namespace myd {
 	//   MemOps   8.0   (O2 展开 ×2,   16 条指令/2轮)
 	//   Branch   10.0  (含真实不可预测条件跳转, 未展开)
 	inline constexpr double kInstPerIter[4] = {
-		6.5,   // IntALU
-		5.5,   // FloatMath
-		8.0,   // MemOps
-		10.0,  // Branch
+		6.5,  // IntALU
+		5.5,  // FloatMath
+		8.0,  // MemOps
+		10.0, // Branch
 	};
 
 	// 绑核校准的目标时长档位 (ms): 多时长交叉, 取最优(每指令耗时最小)消除 turbo 抖动
-	inline constexpr double kCalibTargetMs[3] = { 80.0, 160.0, 320.0 };
+	inline constexpr double kCalibTargetMs[3] = {80.0, 160.0, 320.0};
 
-	class OJTimer {
-	public:
-		static OJTimer& getInstance();
+	class OJTimer
+	{
+	  public:
+		static OJTimer &getInstance();
 
 		// 校准: 返回完整结果并缓存综合因子
 		// bindCore<0 表示不绑核; refFactor = IPC × GHz 定义参考机 (参考指令数 = refFactor × 1e8)
 		OJTimerResult doCalibrate(int bindCore, double refFactor);
 
-		double getSpeedFactor() const { return speedFactor; }
-		double getRefIPS() const { return refIPS; }
+		double getSpeedFactor() const
+		{
+			return speedFactor;
+		}
+		double getRefIPS() const
+		{
+			return refIPS;
+		}
 		double toOJTime(double localTimeMs) const;
 
 		// 4 域内核 (对 selftest 开放, 固定负载、无异常、无 asm)
@@ -116,8 +143,10 @@ namespace myd {
 		static uint64_t runMemOps(uint64_t iters);
 		static uint64_t runBranch(uint64_t iters);
 
-	private:
-		OJTimer() : speedFactor(1.0), refIPS(kDefaultRefFactor * 1e8) {}
+	  private:
+		OJTimer() : speedFactor(1.0), refIPS(kDefaultRefFactor * 1e8)
+		{
+		}
 		double speedFactor;
 		double refIPS;
 

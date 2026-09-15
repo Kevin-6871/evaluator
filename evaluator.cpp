@@ -14,281 +14,326 @@
 
 // 工具链候选路径：优先用户环境的 llvm-mingw，找不到时回退到 PATH 中的 g++
 #ifdef Q_OS_WIN
-static const char* const COMPILER_CANDIDATES[] = {
-"C:/Qt/Tools/llvm-mingw1706_64/bin/g++.exe",
-"C:/Qt/Tools/mingw1310_64/bin/g++.exe",
-"C:/Qt/Tools/mingw810_64/bin/g++.exe",
+static const char *const COMPILER_CANDIDATES[] = {
+	"C:/Qt/Tools/llvm-mingw1706_64/bin/g++.exe",
+	"C:/Qt/Tools/mingw1310_64/bin/g++.exe",
+	"C:/Qt/Tools/mingw810_64/bin/g++.exe",
 };
 #endif
 
 // ==================== 判词 → 短标签 ====================
-namespace JudgeVerdict {
-QString toString(int verdict) {
-switch (verdict) {
-case JudgeVerdict::AC:       return "AC";
-case JudgeVerdict::WA:       return "WA";
-case JudgeVerdict::TLE_CPU:  return "TLE-CPU";
-case JudgeVerdict::TLE_WALL: return "TLE-WALL";
-case JudgeVerdict::MLE:      return "MLE";
-case JudgeVerdict::RUN_ERR:  return "RE";
-case JudgeVerdict::CE:       return "CE";
-case JudgeVerdict::OK:
-default:                     return "OK";
-}
-}
-}
+namespace JudgeVerdict
+{
+	QString toString(int verdict)
+	{
+		switch (verdict)
+		{
+			case JudgeVerdict::AC:
+				return "AC";
+			case JudgeVerdict::WA:
+				return "WA";
+			case JudgeVerdict::TLE_CPU:
+				return "TLE-CPU";
+			case JudgeVerdict::TLE_WALL:
+				return "TLE-WALL";
+			case JudgeVerdict::MLE:
+				return "MLE";
+			case JudgeVerdict::RUN_ERR:
+				return "RE";
+			case JudgeVerdict::CE:
+				return "CE";
+			case JudgeVerdict::OK:
+			default:
+				return "OK";
+		}
+	}
+} // namespace JudgeVerdict
 
 // ==================== 表格自适应宽度工具 ====================
-namespace {
+namespace
+{
 
-// 计算字符串在等宽字体下的显示列宽 (CJK/全角字符按 2 列计)
-int displayWidth(const QString &s) {
-int w = 0;
-for (const QChar &c : s) {
-const ushort u = c.unicode();
-if ((u >= 0x1100 && u <= 0x115F) ||
-    (u >= 0x2E80 && u <= 0x303E) ||
-    (u >= 0x3041 && u <= 0x33FF) ||
-    (u >= 0x3400 && u <= 0x4DBF) ||
-    (u >= 0x4E00 && u <= 0x9FFF) ||
-    (u >= 0xA000 && u <= 0xA4CF) ||
-    (u >= 0xAC00 && u <= 0xD7A3) ||
-    (u >= 0xF900 && u <= 0xFAFF) ||
-    (u >= 0xFE30 && u <= 0xFE4F) ||
-    (u >= 0xFF00 && u <= 0xFF60) ||
-    (u >= 0xFFE0 && u <= 0xFFE6))
-    w += 2;
-else
-    w += 1;
-}
-return w;
-}
+	// 计算字符串在等宽字体下的显示列宽 (CJK/全角字符按 2 列计)
+	int displayWidth(const QString &s)
+	{
+		int w = 0;
+		for (const QChar &c : s)
+		{
+			const ushort u = c.unicode();
+			if ((u >= 0x1100 && u <= 0x115F) || (u >= 0x2E80 && u <= 0x303E) || (u >= 0x3041 && u <= 0x33FF) || (u >= 0x3400 && u <= 0x4DBF) || (u >= 0x4E00 && u <= 0x9FFF) ||
+				(u >= 0xA000 && u <= 0xA4CF) || (u >= 0xAC00 && u <= 0xD7A3) || (u >= 0xF900 && u <= 0xFAFF) || (u >= 0xFE30 && u <= 0xFE4F) || (u >= 0xFF00 && u <= 0xFF60) ||
+				(u >= 0xFFE0 && u <= 0xFFE6))
+				w += 2;
+			else
+				w += 1;
+		}
+		return w;
+	}
 
-// 把字符串填充到指定显示宽度 (rightAlign=true 右对齐, 否则左对齐)
-QString padTo(const QString &s, int width, bool rightAlign) {
-int w = displayWidth(s);
-if (w >= width) return s;
-const QString pad(width - w, QLatin1Char(' '));
-return rightAlign ? pad + s : s + pad;
-}
+	// 把字符串填充到指定显示宽度 (rightAlign=true 右对齐, 否则左对齐)
+	QString padTo(const QString &s, int width, bool rightAlign)
+	{
+		int w = displayWidth(s);
+		if (w >= width)
+			return s;
+		const QString pad(width - w, QLatin1Char(' '));
+		return rightAlign ? pad + s : s + pad;
+	}
 
-// 生成自适应宽度的评测结果表格 (盒式边框, 等宽字体下对齐无撕裂)
-QString buildResultTable(const QVector<TestCaseResult> &results) {
-const int cols = 8;
-QStringList header;
-header << "组号" << "输入文件" << "答案文件" << "CPU(ms)" << "OJ(ms)" << "墙钟(ms)" << "内存(MB)" << "结果";
-const bool rightAlign[cols] = { true, false, false, true, true, true, true, false };
+	// 生成自适应宽度的评测结果表格 (盒式边框, 等宽字体下对齐无撕裂)
+	QString buildResultTable(const QVector<TestCaseResult> &results)
+	{
+		const int cols = 8;
+		QStringList header;
+		header << "组号"
+			   << "输入文件"
+			   << "答案文件"
+			   << "CPU(ms)"
+			   << "OJ(ms)"
+			   << "墙钟(ms)"
+			   << "内存(MB)"
+			   << "结果";
+		const bool rightAlign[cols] = {true, false, false, true, true, true, true, false};
 
-QVector<QStringList> grid;
-grid.append(header);
-for (const TestCaseResult &r : results) {
-QStringList row;
-row << QString::number(r.index)
-    << r.inputFile
-    << r.ansFile
-    << QString::number(r.cpuTimeMs, 'f', 3)
-    << QString::number(r.ojTimeMs, 'f', 3)
-    << QString::number(r.wallTimeMs, 'f', 3)
-    << QString::number(r.peakMemBytes / (1024.0 * 1024.0), 'f', 2)
-    << JudgeVerdict::toString(r.verdict);
-grid.append(row);
-}
+		QVector<QStringList> grid;
+		grid.append(header);
+		for (const TestCaseResult &r : results)
+		{
+			QStringList row;
+			row << QString::number(r.index) << r.inputFile << r.ansFile << QString::number(r.cpuTimeMs, 'f', 3) << QString::number(r.ojTimeMs, 'f', 3) << QString::number(r.wallTimeMs, 'f', 3)
+				<< QString::number(r.peakMemBytes / (1024.0 * 1024.0), 'f', 2) << JudgeVerdict::toString(r.verdict);
+			grid.append(row);
+		}
 
-QVector<int> widths(cols, 2);
-for (int c = 0; c < cols; ++c) {
-int w = 2;
-for (const QStringList &row : grid)
-    w = qMax(w, displayWidth(row[c]));
-widths[c] = w;
-}
+		QVector<int> widths(cols, 2);
+		for (int c = 0; c < cols; ++c)
+		{
+			int w = 2;
+			for (const QStringList &row : grid)
+				w = qMax(w, displayWidth(row[c]));
+			widths[c] = w;
+		}
 
-// 数据行: │ + 每格 [空格+内容(补宽W)+空格] + │ ; 净宽 = W+2
-const auto dataLine = [&](const QStringList &row) {
-QString line = "│";
-for (int c = 0; c < cols; ++c)
-    line += " " + padTo(row[c], widths[c], rightAlign[c]) + " │";
-return line;
-};
-// 分隔线: 角/交叉字符 + 每格 (W+2) 个 ─ ; 与数据行总宽一致
-const auto borderLine = [&](const QString &l, const QString &x, const QString &r) {
-QString line = l;
-for (int c = 0; c < cols; ++c) {
-    if (c > 0) line += x;
-    line += QString(widths[c] + 2, QChar(0x2500));
-}
-return line + r;
-};
+		// 数据行: │ + 每格 [空格+内容(补宽W)+空格] + │ ; 净宽 = W+2
+		const auto dataLine = [&](const QStringList &row)
+		{
+			QString line = "│";
+			for (int c = 0; c < cols; ++c)
+				line += " " + padTo(row[c], widths[c], rightAlign[c]) + " │";
+			return line;
+		};
+		// 分隔线: 角/交叉字符 + 每格 (W+2) 个 ─ ; 与数据行总宽一致
+		const auto borderLine = [&](const QString &l, const QString &x, const QString &r)
+		{
+			QString line = l;
+			for (int c = 0; c < cols; ++c)
+			{
+				if (c > 0)
+					line += x;
+				line += QString(widths[c] + 2, QChar(0x2500));
+			}
+			return line + r;
+		};
 
-QString out;
-out += borderLine("┌", "┬", "┐") + "\n";
-out += dataLine(grid[0]) + "\n";
-out += borderLine("├", "┼", "┤") + "\n";
-for (int i = 1; i < grid.size(); ++i)
-    out += dataLine(grid[i]) + "\n";
-out += borderLine("└", "┴", "┘") + "\n";
-return out;
-}
+		QString out;
+		out += borderLine("┌", "┬", "┐") + "\n";
+		out += dataLine(grid[0]) + "\n";
+		out += borderLine("├", "┼", "┤") + "\n";
+		for (int i = 1; i < grid.size(); ++i)
+			out += dataLine(grid[i]) + "\n";
+		out += borderLine("└", "┴", "┘") + "\n";
+		return out;
+	}
 
 } // anonymous namespace
 
 // 评测工作目录: 与设置持久化同一"双思路", 优先当前目录 ./evaluator_work_XXXX, 不可写回退 AppData, 最后回退系统临时目录
-static QString makeWorkDir() {
-const QString suffix = QString::number(QDateTime::currentMSecsSinceEpoch() % 1000000000)
-+ "_" + QString::number(QRandomGenerator::global()->bounded(1000000));
+static QString makeWorkDir()
 {
-if (QCoreApplication::instance()) {
-const QString local = QCoreApplication::applicationDirPath() + "/evaluator_work_" + suffix;
-if (QDir().mkpath(local)) {
-QFile probe(local + "/.w");
-if (probe.open(QIODevice::WriteOnly)) {
-probe.close();
-QFile::remove(local + "/.w");
-return local + "/";
-}
-}
-}
-}
-{
-const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/evaluator_work_" + suffix;
-if (QDir().mkpath(appData)) return appData + "/";
-}
-const QString tmp = QDir::tempPath() + "/evaluator_fallback/";
-QDir().mkpath(tmp);
-return tmp;
+	const QString suffix = QString::number(QDateTime::currentMSecsSinceEpoch() % 1000000000) + "_" + QString::number(QRandomGenerator::global()->bounded(1000000));
+	{
+		if (QCoreApplication::instance())
+		{
+			const QString local = QCoreApplication::applicationDirPath() + "/evaluator_work_" + suffix;
+			if (QDir().mkpath(local))
+			{
+				QFile probe(local + "/.w");
+				if (probe.open(QIODevice::WriteOnly))
+				{
+					probe.close();
+					QFile::remove(local + "/.w");
+					return local + "/";
+				}
+			}
+		}
+	}
+	{
+		const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/evaluator_work_" + suffix;
+		if (QDir().mkpath(appData))
+			return appData + "/";
+	}
+	const QString tmp = QDir::tempPath() + "/evaluator_fallback/";
+	QDir().mkpath(tmp);
+	return tmp;
 }
 
-EvaluatorCore::EvaluatorCore(const QString &exeDir)
-: m_exeDir(exeDir), m_testDir(makeWorkDir()),
-  m_wrapperReady(false), m_wrapperCore(-2),
-  m_wrapperCpuLimitMs(-1.0), m_wrapperWallLimitMs(-1.0) {
+EvaluatorCore::EvaluatorCore(const QString &exeDir) : m_exeDir(exeDir), m_testDir(makeWorkDir()), m_wrapperReady(false), m_wrapperCore(-2), m_wrapperCpuLimitMs(-1.0), m_wrapperWallLimitMs(-1.0)
+{
 }
 
-void EvaluatorCore::setCompilerPath(const QString &path) {
+void EvaluatorCore::setCompilerPath(const QString &path)
+{
 	m_compilerPath = path;
 }
 
-EvaluatorCore::~EvaluatorCore() {
-QDir(m_testDir).removeRecursively();
+EvaluatorCore::~EvaluatorCore()
+{
+	QDir(m_testDir).removeRecursively();
 }
 
-QString EvaluatorCore::resolveCompiler() {
-// 0) 用户通过 --gcc-path 显式指定的编译器路径 (最高优先)
-if (!m_compilerPath.isEmpty()) {
-QString fullPath = m_compilerPath;
-// 如果传入的是目录而非完整 exe 路径，自动补全 g++.exe
-if (!fullPath.endsWith(".exe", Qt::CaseInsensitive)) {
-if (!fullPath.endsWith('/') && !fullPath.endsWith('\\'))
-fullPath += '/';
-fullPath += "g++.exe";
-}
-if (QFileInfo::exists(fullPath)) return fullPath;
-}
+QString EvaluatorCore::resolveCompiler()
+{
+	// 0) 用户通过 --gcc-path 显式指定的编译器路径 (最高优先)
+	if (!m_compilerPath.isEmpty())
+	{
+		QString fullPath = m_compilerPath;
+		// 如果传入的是目录而非完整 exe 路径，自动补全 g++.exe
+		if (!fullPath.endsWith(".exe", Qt::CaseInsensitive))
+		{
+			if (!fullPath.endsWith('/') && !fullPath.endsWith('\\'))
+				fullPath += '/';
+			fullPath += "g++.exe";
+		}
+		if (QFileInfo::exists(fullPath))
+			return fullPath;
+	}
 #ifdef Q_OS_WIN
-// 1) 便携: 与可执行文件同级的 toolchain/bin/g++.exe (README 约定, 次高优先)
-if (QCoreApplication::instance()) {
-const QString bundled = QCoreApplication::applicationDirPath() + "/toolchain/bin/g++.exe";
-if (QFileInfo::exists(bundled)) return bundled;
-}
-// 2) 用户环境里 Qt 自带的工具链候选
-for (const char* cand : COMPILER_CANDIDATES) {
-if (QFileInfo::exists(cand)) return QString::fromLocal8Bit(cand);
-}
-// 3) PATH 中真实搜索 g++.exe → 返回绝对路径。
-//    不能只返回裸名 "g++": GUI 程序继承的是系统/用户注册的环境 PATH,
-//    终端会话里临时加的路径不会继承; 且裸名经 CreateProcess 搜索顺序解析,
-//    失败时无法确定具体用了哪个编译器。
-const QString fromPath = QStandardPaths::findExecutable("g++.exe");
-if (!fromPath.isEmpty()) return fromPath;
+	// 1) 便携: 与可执行文件同级的 toolchain/bin/g++.exe (README 约定, 次高优先)
+	if (QCoreApplication::instance())
+	{
+		const QString bundled = QCoreApplication::applicationDirPath() + "/toolchain/bin/g++.exe";
+		if (QFileInfo::exists(bundled))
+			return bundled;
+	}
+	// 2) 用户环境里 Qt 自带的工具链候选
+	for (const char *cand : COMPILER_CANDIDATES)
+	{
+		if (QFileInfo::exists(cand))
+			return QString::fromLocal8Bit(cand);
+	}
+	// 3) PATH 中真实搜索 g++.exe → 返回绝对路径。
+	//    不能只返回裸名 "g++": GUI 程序继承的是系统/用户注册的环境 PATH,
+	//    终端会话里临时加的路径不会继承; 且裸名经 CreateProcess 搜索顺序解析,
+	//    失败时无法确定具体用了哪个编译器。
+	const QString fromPath = QStandardPaths::findExecutable("g++.exe");
+	if (!fromPath.isEmpty())
+		return fromPath;
 #endif
-// 4) 最后手段: 裸名, 交由系统按 PATH 解析
-return QString("g++");
+	// 4) 最后手段: 裸名, 交由系统按 PATH 解析
+	return QString("g++");
 }
 
 // ==================== 源码文件流改写 ====================
 // aaa.cpp 内 freopen("source.in", ...) → freopen("aaa.in", ...)
 //            freopen("source.out", ...) → freopen("aaa.out", ...)
-void EvaluatorCore::rewriteSourceStreams(const QString &destCpp, const QString &baseName) {
-QFile f(destCpp);
-if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return;
-QString text = QString::fromUtf8(f.readAll());
-f.close();
+void EvaluatorCore::rewriteSourceStreams(const QString &destCpp, const QString &baseName)
+{
+	QFile f(destCpp);
+	if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+		return;
+	QString text = QString::fromUtf8(f.readAll());
+	f.close();
 
-const QString newIn  = "\"" + baseName + ".in\"";
-const QString newOut = "\"" + baseName + ".out\"";
-bool changed = false;
-if (text.contains("\"source.in\""))  { text.replace("\"source.in\"", newIn);  changed = true; }
-if (text.contains("\"source.out\"")) { text.replace("\"source.out\"", newOut); changed = true; }
-if (!changed) return;
+	const QString newIn = "\"" + baseName + ".in\"";
+	const QString newOut = "\"" + baseName + ".out\"";
+	bool changed = false;
+	if (text.contains("\"source.in\""))
+	{
+		text.replace("\"source.in\"", newIn);
+		changed = true;
+	}
+	if (text.contains("\"source.out\""))
+	{
+		text.replace("\"source.out\"", newOut);
+		changed = true;
+	}
+	if (!changed)
+		return;
 
-QFile w(destCpp);
-if (!w.open(QIODevice::WriteOnly | QIODevice::Text)) return;
-w.write(text.toUtf8());
-w.close();
+	QFile w(destCpp);
+	if (!w.open(QIODevice::WriteOnly | QIODevice::Text))
+		return;
+	w.write(text.toUtf8());
+	w.close();
 }
 
-bool EvaluatorCore::compile(const QString &srcPath, const QString &flags,
-QString &output, const QString &outputBaseName) {
-QFileInfo fi(srcPath);
-QString baseName = outputBaseName.isEmpty() ? fi.baseName() : outputBaseName;
+bool EvaluatorCore::compile(const QString &srcPath, const QString &flags, QString &output, const QString &outputBaseName)
+{
+	QFileInfo fi(srcPath);
+	QString baseName = outputBaseName.isEmpty() ? fi.baseName() : outputBaseName;
 
-QString destCpp = m_testDir + baseName + ".cpp";
+	QString destCpp = m_testDir + baseName + ".cpp";
 
-if (QFileInfo(srcPath).canonicalFilePath() != QFileInfo(destCpp).canonicalFilePath()) {
-QFile::remove(destCpp);
-QFile::copy(srcPath, destCpp);
-}
+	if (QFileInfo(srcPath).canonicalFilePath() != QFileInfo(destCpp).canonicalFilePath())
+	{
+		QFile::remove(destCpp);
+		QFile::copy(srcPath, destCpp);
+	}
 
-// 把被评测程序内部的文件流名改为与文件名相同 (source.in/out → baseName.in/out)
-rewriteSourceStreams(destCpp, baseName);
+	// 把被评测程序内部的文件流名改为与文件名相同 (source.in/out → baseName.in/out)
+	rewriteSourceStreams(destCpp, baseName);
 
-if (baseName == "source") {
-QString dir = fi.absolutePath();
-QString userBaseName = fi.baseName();
-QFile::copy(dir + "/" + userBaseName + ".in", m_testDir + "source.in");
-QFile::copy(dir + "/" + userBaseName + ".out", m_testDir + "source.ans");
-}
+	if (baseName == "source")
+	{
+		QString dir = fi.absolutePath();
+		QString userBaseName = fi.baseName();
+		QFile::copy(dir + "/" + userBaseName + ".in", m_testDir + "source.in");
+		QFile::copy(dir + "/" + userBaseName + ".out", m_testDir + "source.ans");
+	}
 
-QString destExe = m_testDir + baseName + ".exe";
-QStringList args;
-if (!flags.isEmpty()) {
-args << flags.split(" ", Qt::SkipEmptyParts);
-}
-args << destCpp;
-args << "-o";
-args << destExe;
+	QString destExe = m_testDir + baseName + ".exe";
+	QStringList args;
+	if (!flags.isEmpty())
+	{
+		args << flags.split(" ", Qt::SkipEmptyParts);
+	}
+	args << destCpp;
+	args << "-o";
+	args << destExe;
 
-QString compiler = resolveCompiler();
-output += "编译命令: " + compiler + " " + args.join(" ") + "\n";
+	QString compiler = resolveCompiler();
+	output += "编译命令: " + compiler + " " + args.join(" ") + "\n";
 
-QProcess proc;
-proc.setWorkingDirectory(m_testDir);
-proc.start(compiler, args);
-if (!proc.waitForFinished(-1)) {
-// 启动失败 (典型: 候选都不存在且 PATH 里也没有 g++) —— 必须显式报错, 不能当作编译成功
-output += QString("编译失败: 无法启动编译器 \"%1\" (%2)\n").arg(compiler, proc.errorString());
-output += "请将 g++ 加入系统 PATH, 或在程序同级放置 toolchain/bin/g++.exe\n";
-return false;
-}
-QString stdOut = proc.readAllStandardOutput();
-QString stdErr = proc.readAllStandardError();
-output += stdOut + stdErr;
+	QProcess proc;
+	proc.setWorkingDirectory(m_testDir);
+	proc.start(compiler, args);
+	if (!proc.waitForFinished(-1))
+	{
+		// 启动失败 (典型: 候选都不存在且 PATH 里也没有 g++) —— 必须显式报错, 不能当作编译成功
+		output += QString("编译失败: 无法启动编译器 \"%1\" (%2)\n").arg(compiler, proc.errorString());
+		output += "请将 g++ 加入系统 PATH, 或在程序同级放置 toolchain/bin/g++.exe\n";
+		return false;
+	}
+	QString stdOut = proc.readAllStandardOutput();
+	QString stdErr = proc.readAllStandardError();
+	output += stdOut + stdErr;
 
-if (proc.exitStatus() == QProcess::CrashExit) {
-output += "编译失败: 编译器异常退出\n";
-return false;
-}
-return (proc.exitCode() == 0);
+	if (proc.exitStatus() == QProcess::CrashExit)
+	{
+		output += "编译失败: 编译器异常退出\n";
+		return false;
+	}
+	return (proc.exitCode() == 0);
 }
 // ==================== wrapper 编译 (带缓存) ====================
-bool EvaluatorCore::ensureWrapper(int core, double cpuLimitMs, double wallLimitMs, size_t memLimitBytes,
-  const QString &exeName, QString &output) {
-if (m_wrapperReady && m_wrapperCore == core &&
-m_wrapperCpuLimitMs == cpuLimitMs && m_wrapperWallLimitMs == wallLimitMs &&
-m_wrapperMemLimitBytes == memLimitBytes && m_wrapperExeName == exeName) {
-return true;
-}
+bool EvaluatorCore::ensureWrapper(int core, double cpuLimitMs, double wallLimitMs, size_t memLimitBytes, const QString &exeName, QString &output)
+{
+	if (m_wrapperReady && m_wrapperCore == core && m_wrapperCpuLimitMs == cpuLimitMs && m_wrapperWallLimitMs == wallLimitMs && m_wrapperMemLimitBytes == memLimitBytes && m_wrapperExeName == exeName)
+	{
+		return true;
+	}
 
-QString wrapperCode = QString(R"(
+	QString wrapperCode = QString(R"(
 #include <windows.h>
 #include <cstdio>
 int main() {
@@ -427,357 +472,395 @@ if (f) {
     fclose(f);
 }
 return 0;
-})").arg(core)
-.arg(QString::number(cpuLimitMs, 'f', 3))
-.arg(QString::number(wallLimitMs, 'f', 3))
-.arg((qulonglong)memLimitBytes)
-.arg(exeName);
+})")
+							  .arg(core)
+							  .arg(QString::number(cpuLimitMs, 'f', 3))
+							  .arg(QString::number(wallLimitMs, 'f', 3))
+							  .arg((qulonglong)memLimitBytes)
+							  .arg(exeName);
 
-QFile wrapperFile(m_testDir + "wrapper.cpp");
-if (!wrapperFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
-output += "无法写入包装程序源文件\n";
-return false;
-}
-QTextStream out(&wrapperFile);
-out << wrapperCode;
-wrapperFile.close();
+	QFile wrapperFile(m_testDir + "wrapper.cpp");
+	if (!wrapperFile.open(QIODevice::WriteOnly | QIODevice::Text))
+	{
+		output += "无法写入包装程序源文件\n";
+		return false;
+	}
+	QTextStream out(&wrapperFile);
+	out << wrapperCode;
+	wrapperFile.close();
 
-QString compileOut;
-if (!compile(m_testDir + "wrapper.cpp", QStringLiteral("-static"), compileOut, "wrapper")) {
-output += "包装程序编译失败:\n" + compileOut;
-return false;
-}
+	QString compileOut;
+	if (!compile(m_testDir + "wrapper.cpp", QStringLiteral("-static"), compileOut, "wrapper"))
+	{
+		output += "包装程序编译失败:\n" + compileOut;
+		return false;
+	}
 
-m_wrapperReady = true;
-m_wrapperCore = core;
-m_wrapperCpuLimitMs = cpuLimitMs;
-m_wrapperWallLimitMs = wallLimitMs;
-m_wrapperMemLimitBytes = memLimitBytes;
-m_wrapperExeName = exeName;
-return true;
+	m_wrapperReady = true;
+	m_wrapperCore = core;
+	m_wrapperCpuLimitMs = cpuLimitMs;
+	m_wrapperWallLimitMs = wallLimitMs;
+	m_wrapperMemLimitBytes = memLimitBytes;
+	m_wrapperExeName = exeName;
+	return true;
 }
 // ==================== 运行 <exeBase>.exe 并测量 ====================
-bool EvaluatorCore::runPrepared(const QString &exeBase, size_t memSoftMB,
-double &cpuTimeMs, double &wallTimeMs, size_t &peakMem,
-QString &output, int &verdict) {
-verdict = JudgeVerdict::RUN_ERR;
-wallTimeMs = 0.0;
+bool EvaluatorCore::runPrepared(const QString &exeBase, size_t memSoftMB, double &cpuTimeMs, double &wallTimeMs, size_t &peakMem, QString &output, int &verdict)
+{
+	verdict = JudgeVerdict::RUN_ERR;
+	wallTimeMs = 0.0;
 
-QProcess proc;
-proc.setWorkingDirectory(m_testDir);
-proc.setStandardOutputFile(QProcess::nullDevice());
-proc.setStandardErrorFile(QProcess::nullDevice());
-proc.start(m_testDir + "wrapper.exe");
+	QProcess proc;
+	proc.setWorkingDirectory(m_testDir);
+	proc.setStandardOutputFile(QProcess::nullDevice());
+	proc.setStandardErrorFile(QProcess::nullDevice());
+	proc.start(m_testDir + "wrapper.exe");
 
-// 【核心调试】捕获底层运行失败的原因
-if (!proc.waitForFinished(-1)) {
-QString errorInfo = QString("QProcess::ProcessError: %1\n详细错误描述: %2")
-.arg(proc.error())
-.arg(proc.errorString());
-QString stderrMsg = QString::fromLocal8Bit(proc.readAllStandardError());
+	// 【核心调试】捕获底层运行失败的原因
+	if (!proc.waitForFinished(-1))
+	{
+		QString errorInfo = QString("QProcess::ProcessError: %1\n详细错误描述: %2").arg(proc.error()).arg(proc.errorString());
+		QString stderrMsg = QString::fromLocal8Bit(proc.readAllStandardError());
 
-output += "运行评测进程失败 (子进程启动失败或中断).\n";
-output += "系统报告: " + errorInfo + "\n";
-if (!stderrMsg.isEmpty()) {
-output += "程序底层报错信息 (stderr):\n" + stderrMsg + "\n";
-}
-return false;
-}
+		output += "运行评测进程失败 (子进程启动失败或中断).\n";
+		output += "系统报告: " + errorInfo + "\n";
+		if (!stderrMsg.isEmpty())
+		{
+			output += "程序底层报错信息 (stderr):\n" + stderrMsg + "\n";
+		}
+		return false;
+	}
 
-if (proc.exitCode() != 0) {
-output += "评测子进程 (wrapper.exe) 异常退出, 退出码: " + QString::number(proc.exitCode()) + "\n";
-QString stderrMsg = QString::fromLocal8Bit(proc.readAllStandardError());
-if (!stderrMsg.isEmpty()) {
-output += "程序报错信息 (stderr):\n" + stderrMsg + "\n";
-}
-return false;
-}
+	if (proc.exitCode() != 0)
+	{
+		output += "评测子进程 (wrapper.exe) 异常退出, 退出码: " + QString::number(proc.exitCode()) + "\n";
+		QString stderrMsg = QString::fromLocal8Bit(proc.readAllStandardError());
+		if (!stderrMsg.isEmpty())
+		{
+			output += "程序报错信息 (stderr):\n" + stderrMsg + "\n";
+		}
+		return false;
+	}
 
-QFile resultFile(m_testDir + "time_result.txt");
-if (!resultFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-output += "错误: 找不到 time_result.txt, 评测可能因为路径或环境中断.\n";
-QString stderrMsg = QString::fromLocal8Bit(proc.readAllStandardError());
-if (!stderrMsg.isEmpty()) {
-output += "程序底层输出:\n" + stderrMsg + "\n";
-}
-return false;
-}
-QTextStream in(&resultFile);
-double t = 0; double wall = 0;
-unsigned long long m = 0; int v = 0;
-in >> t >> wall >> m >> v;
-cpuTimeMs = t;
-wallTimeMs = wall;
-peakMem = (size_t)m;
-verdict = (v >= JudgeVerdict::OK && v <= JudgeVerdict::RUN_ERR) ? v : JudgeVerdict::RUN_ERR;
-resultFile.close();
+	QFile resultFile(m_testDir + "time_result.txt");
+	if (!resultFile.open(QIODevice::ReadOnly | QIODevice::Text))
+	{
+		output += "错误: 找不到 time_result.txt, 评测可能因为路径或环境中断.\n";
+		QString stderrMsg = QString::fromLocal8Bit(proc.readAllStandardError());
+		if (!stderrMsg.isEmpty())
+		{
+			output += "程序底层输出:\n" + stderrMsg + "\n";
+		}
+		return false;
+	}
+	QTextStream in(&resultFile);
+	double t = 0;
+	double wall = 0;
+	unsigned long long m = 0;
+	int v = 0;
+	in >> t >> wall >> m >> v;
+	cpuTimeMs = t;
+	wallTimeMs = wall;
+	peakMem = (size_t)m;
+	verdict = (v >= JudgeVerdict::OK && v <= JudgeVerdict::RUN_ERR) ? v : JudgeVerdict::RUN_ERR;
+	resultFile.close();
 
-// 内存限制 (测量口径): 峰值专用内存超过限制即 MLE
-const size_t memLimitBytes = (memSoftMB > 0) ? (size_t)memSoftMB * 1024ull * 1024ull : 0;
-if (memLimitBytes > 0 && peakMem > memLimitBytes && verdict == JudgeVerdict::OK)
-verdict = JudgeVerdict::MLE;
+	// 内存限制 (测量口径): 峰值专用内存超过限制即 MLE
+	const size_t memLimitBytes = (memSoftMB > 0) ? (size_t)memSoftMB * 1024ull * 1024ull : 0;
+	if (memLimitBytes > 0 && peakMem > memLimitBytes && verdict == JudgeVerdict::OK)
+		verdict = JudgeVerdict::MLE;
 
-if (verdict == JudgeVerdict::TLE_CPU)
-output += "时间超限 (TLE-CPU)\n";
-else if (verdict == JudgeVerdict::TLE_WALL)
-output += "时间超限 (TLE-WALL)\n";
-else if (verdict == JudgeVerdict::MLE)
-output += "内存超限 (MLE)\n";
-else if (verdict == JudgeVerdict::RUN_ERR)
-output += "运行错误 (RE)\n";
+	if (verdict == JudgeVerdict::TLE_CPU)
+		output += "时间超限 (TLE-CPU)\n";
+	else if (verdict == JudgeVerdict::TLE_WALL)
+		output += "时间超限 (TLE-WALL)\n";
+	else if (verdict == JudgeVerdict::MLE)
+		output += "内存超限 (MLE)\n";
+	else if (verdict == JudgeVerdict::RUN_ERR)
+		output += "运行错误 (RE)\n";
 
-return true;
+	return true;
 }
 // ==================== 旧单样例接口 (保持兼容, 供 selftest 使用) ====================
-bool EvaluatorCore::run(int core, const JudgeLimits &limits,
-double &cpuTimeMs, double &wallTimeMs, size_t &peakMem,
-QString &output, int &verdict) {
-verdict = JudgeVerdict::RUN_ERR;
-wallTimeMs = 0.0;
-
-// OJ 时限 → 本地 CPU 限额: 快机(因子>1)本地限额小, 慢机限额大
-double speedFactor = 1.0;
+bool EvaluatorCore::run(int core, const JudgeLimits &limits, double &cpuTimeMs, double &wallTimeMs, size_t &peakMem, QString &output, int &verdict)
 {
-const myd::OJTimer &tj = myd::OJTimer::getInstance();
-double f = tj.getSpeedFactor();
-if (f > 0.0) speedFactor = f;
-}
-const double localCpuLimitMs = (limits.ojLimitMs <= 0.0)
-? 0.0
-: (limits.ojLimitMs / speedFactor);
-const double wallLimitMs = (localCpuLimitMs <= 0.0)
-? 0.0
-: (localCpuLimitMs * (limits.tleHardScale > 0.0 ? limits.tleHardScale : 1.0));
-const size_t memHardBytes = (limits.memLimitMB > 0)
-? (size_t)((double)limits.memLimitMB * 1024.0 * 1024.0 * (limits.memHardScale > 0.0 ? limits.memHardScale : 1.0)) : 0;
+	verdict = JudgeVerdict::RUN_ERR;
+	wallTimeMs = 0.0;
 
-if (!ensureWrapper(core, localCpuLimitMs, wallLimitMs, memHardBytes, QStringLiteral("source.exe"), output))
-return false;
+	// OJ 时限 → 本地 CPU 限额: 快机(因子>1)本地限额小, 慢机限额大
+	double speedFactor = 1.0;
+	{
+		const myd::OJTimer &tj = myd::OJTimer::getInstance();
+		double f = tj.getSpeedFactor();
+		if (f > 0.0)
+			speedFactor = f;
+	}
+	const double localCpuLimitMs = (limits.ojLimitMs <= 0.0) ? 0.0 : (limits.ojLimitMs / speedFactor);
+	const double wallLimitMs = (localCpuLimitMs <= 0.0) ? 0.0 : (localCpuLimitMs * (limits.tleHardScale > 0.0 ? limits.tleHardScale : 1.0));
+	const size_t memHardBytes = (limits.memLimitMB > 0) ? (size_t)((double)limits.memLimitMB * 1024.0 * 1024.0 * (limits.memHardScale > 0.0 ? limits.memHardScale : 1.0)) : 0;
 
-if (!runPrepared(QStringLiteral("source"), limits.memLimitMB,
- cpuTimeMs, wallTimeMs, peakMem, output, verdict))
-return false;
+	if (!ensureWrapper(core, localCpuLimitMs, wallLimitMs, memHardBytes, QStringLiteral("source.exe"), output))
+		return false;
 
-QFile outFile(m_testDir + "source.out");
-QFile ansFile(m_testDir + "source.ans");
-if (!outFile.exists()) {
-output += "警告: 程序未生成输出文件\n";
-return true;
-}
-if (!ansFile.exists()) {
-output += "警告: 缺少标准答案文件\n";
-return true;
-}
-if (outFile.open(QIODevice::ReadOnly | QIODevice::Text) &&
-ansFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-QTextStream outStream(&outFile);
-QTextStream ansStream(&ansFile);
-QString outText = outStream.readAll().trimmed();
-QString ansText = ansStream.readAll().trimmed();
-if (outText == ansText)
-output += "答案正确 (AC)\n";
-else
-output += "答案错误 (WA)\n";
-}
+	if (!runPrepared(QStringLiteral("source"), limits.memLimitMB, cpuTimeMs, wallTimeMs, peakMem, output, verdict))
+		return false;
 
-return true;
+	QFile outFile(m_testDir + "source.out");
+	QFile ansFile(m_testDir + "source.ans");
+	if (!outFile.exists())
+	{
+		output += "警告: 程序未生成输出文件\n";
+		return true;
+	}
+	if (!ansFile.exists())
+	{
+		output += "警告: 缺少标准答案文件\n";
+		return true;
+	}
+	if (outFile.open(QIODevice::ReadOnly | QIODevice::Text) && ansFile.open(QIODevice::ReadOnly | QIODevice::Text))
+	{
+		QTextStream outStream(&outFile);
+		QTextStream ansStream(&ansFile);
+		QString outText = outStream.readAll().trimmed();
+		QString ansText = ansStream.readAll().trimmed();
+		if (outText == ansText)
+			output += "答案正确 (AC)\n";
+		else
+			output += "答案错误 (WA)\n";
+	}
+
+	return true;
 }
 // ==================== 多组探测 ====================
 // 探测 <base>-N.in / <base>_N.in 与 <base>-N.out / <base>_N.out, N=1..100
-int EvaluatorCore::findTestGroups(const QString &srcPath,
-  QStringList &inputFiles, QStringList &ansFiles) const {
-inputFiles.clear();
-ansFiles.clear();
-
-QFileInfo fi(srcPath);
-const QString base = fi.baseName();
-const QString dir = fi.absolutePath();
-
-for (int i = 1; i <= 100; ++i) {
-const QString num = QString::number(i);
-QString inPath;
-// 输入: aaa-i.in 或 aaa_i.in
+int EvaluatorCore::findTestGroups(const QString &srcPath, QStringList &inputFiles, QStringList &ansFiles) const
 {
-const QString cand1 = dir + "/" + base + "-" + num + ".in";
-const QString cand2 = dir + "/" + base + "_" + num + ".in";
-if (QFileInfo::exists(cand1)) inPath = cand1;
-else if (QFileInfo::exists(cand2)) inPath = cand2;
-}
-if (inPath.isEmpty()) continue;   // 该组无输入, 跳过 (允许编号不连续)
+	inputFiles.clear();
+	ansFiles.clear();
 
-QString ansPath;
-{
-const QString cand1 = dir + "/" + base + "-" + num + ".out";
-const QString cand2 = dir + "/" + base + "_" + num + ".out";
-if (QFileInfo::exists(cand1)) ansPath = cand1;
-else if (QFileInfo::exists(cand2)) ansPath = cand2;
-}
+	QFileInfo fi(srcPath);
+	const QString base = fi.baseName();
+	const QString dir = fi.absolutePath();
 
-inputFiles << inPath;
-ansFiles << ansPath;   // 可能为空
-}
-return inputFiles.size();
+	for (int i = 1; i <= 100; ++i)
+	{
+		const QString num = QString::number(i);
+		QString inPath;
+		// 输入: aaa-i.in 或 aaa_i.in
+		{
+			const QString cand1 = dir + "/" + base + "-" + num + ".in";
+			const QString cand2 = dir + "/" + base + "_" + num + ".in";
+			if (QFileInfo::exists(cand1))
+				inPath = cand1;
+			else if (QFileInfo::exists(cand2))
+				inPath = cand2;
+		}
+		if (inPath.isEmpty())
+			continue; // 该组无输入, 跳过 (允许编号不连续)
+
+		QString ansPath;
+		{
+			const QString cand1 = dir + "/" + base + "-" + num + ".out";
+			const QString cand2 = dir + "/" + base + "_" + num + ".out";
+			if (QFileInfo::exists(cand1))
+				ansPath = cand1;
+			else if (QFileInfo::exists(cand2))
+				ansPath = cand2;
+		}
+
+		inputFiles << inPath;
+		ansFiles << ansPath; // 可能为空
+	}
+	return inputFiles.size();
 }
 // ==================== 多组完整评测 ====================
-bool EvaluatorCore::evaluateGroups(const QString &srcPath, const QString &flags, int core,
-   const JudgeLimits &limits,
-   QString &compileOut, QString &tableText,
-   QVector<TestCaseResult> &results) {
-results.clear();
-compileOut.clear();
-tableText.clear();
-
-QFileInfo fi(srcPath);
-const QString base = fi.baseName();
-
-// 1. 编译 (内部把 source.in/out 改写为 base.in/out)
-if (!compile(srcPath, flags, compileOut, base)) {
-tableText = "编译错误 (CE)\n";
-return false;
-}
-compileOut += "编译成功\n";
-
-// 2. 探测测试组
-QStringList ins, ans;
-int n = findTestGroups(srcPath, ins, ans);
-if (n == 0) {
-// 兼容未编号的单样例: 目录下 aaa.in / aaa.out 视为 1 组
-QString singleIn = fi.absolutePath() + "/" + base + ".in";
-QString singleAns = fi.absolutePath() + "/" + base + ".out";
-if (QFileInfo::exists(singleIn) && QFileInfo::exists(singleAns)) {
-ins << singleIn;
-ans << singleAns;
-n = 1;
-} else {
-tableText += "未找到任何测试数据组。\n";
-tableText += "请将与源文件同名的数据按 aaa-N.in / aaa-N.out (或 aaa_N.in / aaa_N.out) 命名,\n";
-tableText += "放在源文件同目录下 (N=1..100, 最多 100 组)。\n";
-tableText += "综合评价: 未评测 (无测试数据)\n";
-return true;
-}
-}
-
-// 3. 本地时限换算 + wrapper 编译一次
-double speedFactor = 1.0;
+bool EvaluatorCore::evaluateGroups(const QString &srcPath, const QString &flags, int core, const JudgeLimits &limits, QString &compileOut, QString &tableText, QVector<TestCaseResult> &results)
 {
-const myd::OJTimer &tj = myd::OJTimer::getInstance();
-double f = tj.getSpeedFactor();
-if (f > 0.0) speedFactor = f;
-}
-const double localCpuLimitMs = (limits.ojLimitMs <= 0.0)
-? 0.0
-: (limits.ojLimitMs / speedFactor);
-const double wallLimitMs = (localCpuLimitMs <= 0.0)
-? 0.0
-: (localCpuLimitMs * (limits.tleHardScale > 0.0 ? limits.tleHardScale : 1.0));
-const size_t memHardBytes = (limits.memLimitMB > 0)
-? (size_t)((double)limits.memLimitMB * 1024.0 * 1024.0 * (limits.memHardScale > 0.0 ? limits.memHardScale : 1.0)) : 0;
+	results.clear();
+	compileOut.clear();
+	tableText.clear();
 
-QString wrapperOut;
-if (!ensureWrapper(core, localCpuLimitMs, wallLimitMs, memHardBytes, base + ".exe", wrapperOut)) {
-compileOut += wrapperOut;
-tableText = "包装程序编译失败, 无法评测\n";
-return false;
-}
+	QFileInfo fi(srcPath);
+	const QString base = fi.baseName();
 
-// 4. 逐组评测
-int ac = 0, wa = 0, tle = 0, mle = 0, re = 0, noans = 0;
-for (int i = 0; i < n; ++i) {
-TestCaseResult r;
-r.index = i + 1;
-r.inputFile = QFileInfo(ins[i]).fileName();
-r.ansFile = ans[i].isEmpty() ? QString("(缺)") : QFileInfo(ans[i]).fileName();
+	// 1. 编译 (内部把 source.in/out 改写为 base.in/out)
+	if (!compile(srcPath, flags, compileOut, base))
+	{
+		tableText = "编译错误 (CE)\n";
+		return false;
+	}
+	compileOut += "编译成功\n";
 
-// 放置本组输入/答案: aaa-N.in → aaa.in, aaa-N.out → aaa.ans
-QFile::remove(m_testDir + base + ".in");
-QFile::remove(m_testDir + base + ".out");
-QFile::remove(m_testDir + base + ".ans");
-QFile::copy(ins[i], m_testDir + base + ".in");
-if (!ans[i].isEmpty())
-QFile::copy(ans[i], m_testDir + base + ".ans");
+	// 2. 探测测试组
+	QStringList ins, ans;
+	int n = findTestGroups(srcPath, ins, ans);
+	if (n == 0)
+	{
+		// 兼容未编号的单样例: 目录下 aaa.in / aaa.out 视为 1 组
+		QString singleIn = fi.absolutePath() + "/" + base + ".in";
+		QString singleAns = fi.absolutePath() + "/" + base + ".out";
+		if (QFileInfo::exists(singleIn) && QFileInfo::exists(singleAns))
+		{
+			ins << singleIn;
+			ans << singleAns;
+			n = 1;
+		}
+		else
+		{
+			tableText += "未找到任何测试数据组。\n";
+			tableText += "请将与源文件同名的数据按 aaa-N.in / aaa-N.out (或 aaa_N.in / aaa_N.out) 命名,\n";
+			tableText += "放在源文件同目录下 (N=1..100, 最多 100 组)。\n";
+			tableText += "综合评价: 未评测 (无测试数据)\n";
+			return true;
+		}
+	}
 
-// 运行被评测程序 (读 aaa.in, 写 aaa.out)
-QString runOut;
-int v = JudgeVerdict::RUN_ERR;
-bool ok = runPrepared(base, limits.memLimitMB, r.cpuTimeMs, r.wallTimeMs, r.peakMemBytes, runOut, v);
+	// 3. 本地时限换算 + wrapper 编译一次
+	double speedFactor = 1.0;
+	{
+		const myd::OJTimer &tj = myd::OJTimer::getInstance();
+		double f = tj.getSpeedFactor();
+		if (f > 0.0)
+			speedFactor = f;
+	}
+	const double localCpuLimitMs = (limits.ojLimitMs <= 0.0) ? 0.0 : (limits.ojLimitMs / speedFactor);
+	const double wallLimitMs = (localCpuLimitMs <= 0.0) ? 0.0 : (localCpuLimitMs * (limits.tleHardScale > 0.0 ? limits.tleHardScale : 1.0));
+	const size_t memHardBytes = (limits.memLimitMB > 0) ? (size_t)((double)limits.memLimitMB * 1024.0 * 1024.0 * (limits.memHardScale > 0.0 ? limits.memHardScale : 1.0)) : 0;
 
-r.ojTimeMs = myd::OJTimer::getInstance().toOJTime(r.cpuTimeMs);
+	QString wrapperOut;
+	if (!ensureWrapper(core, localCpuLimitMs, wallLimitMs, memHardBytes, base + ".exe", wrapperOut))
+	{
+		compileOut += wrapperOut;
+		tableText = "包装程序编译失败, 无法评测\n";
+		return false;
+	}
 
-if (!ok) {
-r.verdict = JudgeVerdict::RUN_ERR;
-} else if (v == JudgeVerdict::OK) {
-// 答案比对 (同时采集正解/实际输出, 供 GUI 评测详情差异比较)
-QFile outF(m_testDir + base + ".out");
-QFile ansF(m_testDir + base + ".ans");
-QString outText, ansText;
-if (!outF.exists()) {
-r.verdict = JudgeVerdict::WA;   // 无输出
-} else if (ans[i].isEmpty() || !ansF.exists()) {
-r.verdict = JudgeVerdict::WA;   // 缺答案
-noans++;
-} else if (outF.open(QIODevice::ReadOnly | QIODevice::Text) &&
-   ansF.open(QIODevice::ReadOnly | QIODevice::Text)) {
-QTextStream os(&outF);
-QTextStream as(&ansF);
-outText = os.readAll().trimmed();
-ansText = as.readAll().trimmed();
-r.verdict = (outText == ansText) ? JudgeVerdict::AC : JudgeVerdict::WA;
-} else {
-r.verdict = JudgeVerdict::WA;
-}
-r.actualOutput = outText;
-r.expectedOutput = ansText;
-} else {
-r.verdict = v;   // TLE_CPU / TLE_WALL / MLE / RUN_ERR
-}
+	// 4. 逐组评测
+	int ac = 0, wa = 0, tle = 0, mle = 0, re = 0, noans = 0;
+	for (int i = 0; i < n; ++i)
+	{
+		TestCaseResult r;
+		r.index = i + 1;
+		r.inputFile = QFileInfo(ins[i]).fileName();
+		r.ansFile = ans[i].isEmpty() ? QString("(缺)") : QFileInfo(ans[i]).fileName();
 
-switch (r.verdict) {
-case JudgeVerdict::AC: ac++; break;
-case JudgeVerdict::WA: wa++; break;
-case JudgeVerdict::TLE_CPU:
-case JudgeVerdict::TLE_WALL: tle++; break;
-case JudgeVerdict::MLE: mle++; break;
-case JudgeVerdict::RUN_ERR: re++; break;
-default: break;
-}
+		// 放置本组输入/答案: aaa-N.in → aaa.in, aaa-N.out → aaa.ans
+		QFile::remove(m_testDir + base + ".in");
+		QFile::remove(m_testDir + base + ".out");
+		QFile::remove(m_testDir + base + ".ans");
+		QFile::copy(ins[i], m_testDir + base + ".in");
+		if (!ans[i].isEmpty())
+			QFile::copy(ans[i], m_testDir + base + ".ans");
 
-// 非 AC 时附带本组运行诊断 (时间/内存超限等)
-if (r.verdict != JudgeVerdict::AC && !runOut.trimmed().isEmpty())
-tableText += QString("  测试点 %1: %2").arg(r.index).arg(runOut.trimmed()) + "\n";
+		// 运行被评测程序 (读 aaa.in, 写 aaa.out)
+		QString runOut;
+		int v = JudgeVerdict::RUN_ERR;
+		bool ok = runPrepared(base, limits.memLimitMB, r.cpuTimeMs, r.wallTimeMs, r.peakMemBytes, runOut, v);
 
-results.append(r);
-}
+		r.ojTimeMs = myd::OJTimer::getInstance().toOJTime(r.cpuTimeMs);
 
-// 5. 表格输出 (自适应列宽)
-tableText += "========== 评测结果 ==========\n";
-tableText += QString("共 %1 组测试数据\n").arg(n);
-tableText += buildResultTable(results);
-// 6. 汇总 + 综合评价
-double totalCpu = 0.0, totalOj = 0.0;
-for (const TestCaseResult &r : results) {
-totalCpu += r.cpuTimeMs;
-totalOj += r.ojTimeMs;
-}
-tableText += QString("AC:%1  WA:%2  TLE:%3  MLE:%4  RE:%5  缺答案:%6\n")
-.arg(ac).arg(wa).arg(tle).arg(mle).arg(re).arg(noans);
-tableText += QString("总 CPU:%1 ms    总 OJ 预估:%2 ms\n")
-.arg(totalCpu, 0, 'f', 1).arg(totalOj, 0, 'f', 1);
-tableText += QString("通过率: %1/%2 = %3%\n")
-.arg(ac).arg(n).arg(n > 0 ? (double)ac / n * 100.0 : 0.0, 0, 'f', 1);
+		if (!ok)
+		{
+			r.verdict = JudgeVerdict::RUN_ERR;
+		}
+		else if (v == JudgeVerdict::OK)
+		{
+			// 答案比对 (同时采集正解/实际输出, 供 GUI 评测详情差异比较)
+			QFile outF(m_testDir + base + ".out");
+			QFile ansF(m_testDir + base + ".ans");
+			QString outText, ansText;
+			if (!outF.exists())
+			{
+				r.verdict = JudgeVerdict::WA; // 无输出
+			}
+			else if (ans[i].isEmpty() || !ansF.exists())
+			{
+				r.verdict = JudgeVerdict::WA; // 缺答案
+				noans++;
+			}
+			else if (outF.open(QIODevice::ReadOnly | QIODevice::Text) && ansF.open(QIODevice::ReadOnly | QIODevice::Text))
+			{
+				QTextStream os(&outF);
+				QTextStream as(&ansF);
+				outText = os.readAll().trimmed();
+				ansText = as.readAll().trimmed();
+				r.verdict = (outText == ansText) ? JudgeVerdict::AC : JudgeVerdict::WA;
+			}
+			else
+			{
+				r.verdict = JudgeVerdict::WA;
+			}
+			r.actualOutput = outText;
+			r.expectedOutput = ansText;
+		}
+		else
+		{
+			r.verdict = v; // TLE_CPU / TLE_WALL / MLE / RUN_ERR
+		}
 
-if (ac == n) {
-tableText += "综合评价: 全部通过 (AC)\n";
-} else {
-QStringList reasons;
-if (wa > 0) reasons << QString("答案错误(WA)%1组").arg(wa);
-if (tle > 0) reasons << QString("时间超限(TLE)%1组").arg(tle);
-if (noans > 0) reasons << QString("缺答案%1组").arg(noans);
-if (mle > 0) reasons << QString("内存超限(MLE)%1组").arg(mle);
-if (re > 0) reasons << QString("运行错误(RE)%1组").arg(re);
-tableText += QString("综合评价: 部分通过 (AC %1/%2) — %3\n")
-.arg(ac).arg(n)
-.arg(reasons.isEmpty() ? QString("未通过") : reasons.join(", "));
-}
+		switch (r.verdict)
+		{
+			case JudgeVerdict::AC:
+				ac++;
+				break;
+			case JudgeVerdict::WA:
+				wa++;
+				break;
+			case JudgeVerdict::TLE_CPU:
+			case JudgeVerdict::TLE_WALL:
+				tle++;
+				break;
+			case JudgeVerdict::MLE:
+				mle++;
+				break;
+			case JudgeVerdict::RUN_ERR:
+				re++;
+				break;
+			default:
+				break;
+		}
 
-return true;
+		// 非 AC 时附带本组运行诊断 (时间/内存超限等)
+		if (r.verdict != JudgeVerdict::AC && !runOut.trimmed().isEmpty())
+			tableText += QString("  测试点 %1: %2").arg(r.index).arg(runOut.trimmed()) + "\n";
+
+		results.append(r);
+	}
+
+	// 5. 表格输出 (自适应列宽)
+	tableText += "========== 评测结果 ==========\n";
+	tableText += QString("共 %1 组测试数据\n").arg(n);
+	tableText += buildResultTable(results);
+	// 6. 汇总 + 综合评价
+	double totalCpu = 0.0, totalOj = 0.0;
+	for (const TestCaseResult &r : results)
+	{
+		totalCpu += r.cpuTimeMs;
+		totalOj += r.ojTimeMs;
+	}
+	tableText += QString("AC:%1  WA:%2  TLE:%3  MLE:%4  RE:%5  缺答案:%6\n").arg(ac).arg(wa).arg(tle).arg(mle).arg(re).arg(noans);
+	tableText += QString("总 CPU:%1 ms    总 OJ 预估:%2 ms\n").arg(totalCpu, 0, 'f', 1).arg(totalOj, 0, 'f', 1);
+	tableText += QString("通过率: %1/%2 = %3%\n").arg(ac).arg(n).arg(n > 0 ? (double)ac / n * 100.0 : 0.0, 0, 'f', 1);
+
+	if (ac == n)
+	{
+		tableText += "综合评价: 全部通过 (AC)\n";
+	}
+	else
+	{
+		QStringList reasons;
+		if (wa > 0)
+			reasons << QString("答案错误(WA)%1组").arg(wa);
+		if (tle > 0)
+			reasons << QString("时间超限(TLE)%1组").arg(tle);
+		if (noans > 0)
+			reasons << QString("缺答案%1组").arg(noans);
+		if (mle > 0)
+			reasons << QString("内存超限(MLE)%1组").arg(mle);
+		if (re > 0)
+			reasons << QString("运行错误(RE)%1组").arg(re);
+		tableText += QString("综合评价: 部分通过 (AC %1/%2) — %3\n").arg(ac).arg(n).arg(reasons.isEmpty() ? QString("未通过") : reasons.join(", "));
+	}
+
+	return true;
 }

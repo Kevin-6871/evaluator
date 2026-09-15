@@ -1,0 +1,22 @@
+# MB 评测器代码风格 (Allman / Tab=4 / 不自动折行)
+# 生成/维护: 见 claude.md「代码风格」与 implementation_plan.md §10
+BasedOnStyle: LLVM
+BreakBeforeBraces: Allman
+UseTab: Always
+TabWidth: 4
+IndentWidth: 4
+ContinuationIndentWidth: 4
+ColumnLimit: 200
+LineEnding: CRLF
+Standard: Latest
+SortIncludes: Never
+ReflowComments: false
+DerivePointerAlignment: false
+PointerAlignment: Right
+NamespaceIndentation: All
+IndentCaseLabels: true
+MaxEmptyLinesToKeep: 2
+AllowShortFunctionsOnASingleLine: None
+AlwaysBreakAfterReturnType: None
+SeparateDefinitionBlocks: Leave
+EmptyLineBeforeAccessModifier: Leave
