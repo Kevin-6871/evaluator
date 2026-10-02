@@ -44,6 +44,11 @@ struct TestCaseResult
 	int verdict = JudgeVerdict::OK; // JudgeVerdict
 	QString expectedOutput;			// 正解输出 (规范化后, 供评测详情差异比较)
 	QString actualOutput;			// 实际输出 (规范化后)
+
+	// ---- 窗口/进程标识 (P2 口径修正新增; 供 ETW 按 PID+QPC 窗口切片) ----
+	quint32 pid = 0;		// 被测程序 PID (wrapper 回报, 失败为 0)
+	quint64 qpcStart = 0;	// 运行窗口起点 (QPC 原始计数, 与 ETW 时间戳同域)
+	quint64 qpcEnd = 0;		// 运行窗口终点 (QPC 原始计数)
 };
 
 // ==================== 评测限制参数 ====================
@@ -53,6 +58,23 @@ struct JudgeLimits
 	double tleHardScale = 1.5; // TLE 硬线比例: 墙钟硬时限 = CPU 软限 × 此值
 	size_t memLimitMB = 256;   // 内存软限 (MB), 峰值超过判 MLE
 	double memHardScale = 1.5; // MEM 硬线比例: 内存硬杀线 = 软限 × 此值
+};
+
+// ==================== 批量评测数据结构 ====================
+struct BatchEvalProblem
+{
+	QString name;				 // 题目名称（文件夹名）
+	QString srcPath;			 // 选手源文件绝对路径（空 = 未找到）
+	QStringList testInFiles;	 // 测试样例输入文件路径列表
+	QStringList testOutFiles;	 // 测试样例输出文件路径列表
+};
+
+struct BatchContestantResult
+{
+	QString dirPath;				 // 选手子目录路径
+	QString name;					 // 选手名称（目录名）
+	bool found = true;				 // 目录是否存在
+	QVector<TestCaseResult> results; // 该选手所有题目的评测结果
 };
 
 // ==================== 编译+运行+判题核心声明 ====================
@@ -84,7 +106,19 @@ class EvaluatorCore
 	// 输出: cpuTimeMs=用户态CPU时间(ms), wallTimeMs=墙钟时长(ms), peakMem=峰值专用内存
 	bool run(int core, const JudgeLimits &limits, double &cpuTimeMs, double &wallTimeMs, size_t &peakMem, QString &output, int &verdict);
 
-	// ---------- 多组评测 (新) ----------
+	// ---------- 批量评测 ----------
+	// 对指定目录下的选手子文件夹进行批量评测。
+	// baseDir:         主目录（直接包含选手子文件夹）
+	// flags:           编译参数
+	// core:            绑核编号（-1 不绑）
+	// limits:          评测限制参数
+	// problems:        题目列表（已按字母/数字顺序排列），由调用方扫描并传入
+	// results:         输出：每位选手的评测结果（按选手目录名排序）
+	// compileOut:      输出：综合编译/流程文本
+	// calibrationNeeded: 若为 true，每评完一题后重新校准
+	bool batchEvaluate(const QString &baseDir, const QString &flags, int core, const JudgeLimits &limits,
+					   const QVector<BatchEvalProblem> &problems, QVector<BatchContestantResult> &results,
+					   QString &compileOut, bool calibrationNeeded);
 	// 探测 <base>-N.in / <base>_N.in 与 <base>-N.out / <base>_N.out (N=1..100)。
 	// inputFiles/ansFiles 依次存放每组输入/答案的绝对路径; 若某组只有输入没有答案,
 	// 对应 ansFiles 为空字符串。返回找到的组数。

@@ -41,6 +41,14 @@
 #include <QHeaderView>
 #include <QTableWidget>
 #include <QAbstractItemView>
+#include <QToolButton>
+#include <QMenu>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
+#include <QComboBox>
+#include <QGroupBox>
+#include <QScrollArea>
+#include <QSet>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -517,6 +525,153 @@ class CaseListDialog : public QDialog
 	QTableWidget *m_table;
 };
 
+// ==================== 批量评测结果窗口 ====================
+class BatchResultsDialog : public QDialog
+{
+  public:
+	explicit BatchResultsDialog(const QString &title, const QVector<BatchContestantResult> &contestants,
+								const QVector<BatchEvalProblem> &problems, QWidget *parent = nullptr)
+		: QDialog(parent), m_contestants(contestants), m_problems(problems)
+	{
+		setWindowTitle(title);
+		setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint);
+		setWindowModality(Qt::NonModal);
+		setAttribute(Qt::WA_DeleteOnClose);
+		resize(760, 560);
+
+		QVBoxLayout *v = new QVBoxLayout(this);
+		v->setContentsMargins(8, 8, 8, 6);
+		v->setSpacing(4);
+
+		m_tree = new QTreeWidget(this);
+		m_tree->header()->setVisible(false);
+		m_tree->setHeaderLabels({QStringLiteral("选手 / 题目")});
+		m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		m_tree->setSelectionMode(QAbstractItemView::NoSelection);
+		m_tree->setColumnWidth(0, 360);
+
+		// 填充树
+		int problemCount = problems.size();
+		for (int ci = 0; ci < contestants.size(); ++ci)
+		{
+			const BatchContestantResult &cr = contestants[ci];
+			QTreeWidgetItem *contItem = new QTreeWidgetItem(m_tree);
+			contItem->setText(0, cr.name);
+			contItem->setData(0, Qt::UserRole, ci); // 存索引供点击时取结果
+			contItem->setFlags(contItem->flags() | Qt::ItemIsUserCheckable);
+			contItem->setCheckState(0, Qt::Checked);
+
+			if (!cr.found)
+			{
+				QTreeWidgetItem *missItem = new QTreeWidgetItem(contItem);
+				missItem->setText(0, QStringLiteral("  [目录不存在]"));
+				missItem->setForeground(0, QColor(160, 160, 160));
+				continue;
+			}
+
+			for (int pi = 0; pi < problemCount; ++pi)
+			{
+				const BatchEvalProblem &prob = problems[pi];
+				// 在 cr.results 中查找该题的结果（按题目顺序存储）
+				int resultIdx = pi; // 每道题的结果依次追加
+				if (resultIdx >= cr.results.size())
+					continue;
+
+				const TestCaseResult &first = cr.results[resultIdx];
+				const bool allMiss = first.inputFile.contains("(未找到)");
+				QString displayText;
+				if (allMiss)
+					displayText = QString("  %1: 未找到").arg(prob.name);
+				else
+					displayText = QString("  %1: %2").arg(prob.name, JudgeVerdict::toString(first.verdict));
+
+				QTreeWidgetItem *probItem = new QTreeWidgetItem(contItem);
+			probItem->setText(0, displayText);
+			probItem->setData(0, Qt::UserRole, pi); // 存题目序号
+
+				if (allMiss)
+					probItem->setForeground(0, QColor(160, 160, 160));
+				else
+				{
+					QColor c = verdictColor(first.verdict);
+					probItem->setForeground(0, c);
+				}
+			}
+		}
+		m_tree->expandAll();
+
+		connect(m_tree, &QTreeWidget::itemClicked, this,
+				[this](QTreeWidgetItem *item, int col)
+				{
+					Q_UNUSED(col);
+					if (!item || !item->parent())
+						return;
+					int ci = item->parent()->data(0, Qt::UserRole).toInt();
+					int pi = item->data(0, Qt::UserRole).toInt();
+					if (ci < 0 || ci >= m_contestants.size() || pi < 0 || pi >= m_problems.size())
+						return;
+					const BatchContestantResult &cr = m_contestants[ci];
+					if (!cr.found || cr.results.isEmpty())
+						return;
+					// 计算该题在 cr.results 中的起始偏移
+					int offset = 0;
+					for (int i = 0; i < pi; ++i)
+					{
+						if (i < cr.results.size())
+							offset += 1; // 每题至少一条记录（miss 或真实结果）
+					}
+					int idx = offset;
+					if (idx >= cr.results.size())
+						return;
+					const QString caseName = cr.name + QStringLiteral(" / ") + m_problems[pi].name;
+					QVector<TestCaseResult> results;
+					for (int j = idx; j < cr.results.size(); ++j)
+					{
+						const TestCaseResult &r = cr.results[j];
+						if (r.inputFile.contains("(未找到)"))
+							break;
+						results.append(r);
+					}
+					if (results.isEmpty())
+					{
+						TestCaseResult miss;
+						miss.index = 1;
+						miss.inputFile = QStringLiteral("(未找到)");
+						miss.ansFile = QStringLiteral("(未找到)");
+						miss.verdict = JudgeVerdict::OK;
+						results.append(miss);
+					}
+					CaseListDialog *dlg = new CaseListDialog(caseName, results, this);
+					dlg->show();
+				});
+		v->addWidget(m_tree, 1);
+	}
+
+  private:
+	static QColor verdictColor(int verdict)
+	{
+		switch (verdict)
+		{
+			case JudgeVerdict::AC:
+				return QColor(0, 130, 60);
+			case JudgeVerdict::WA:
+				return QColor(200, 40, 40);
+			case JudgeVerdict::TLE_CPU:
+			case JudgeVerdict::TLE_WALL:
+			case JudgeVerdict::MLE:
+				return QColor(200, 120, 20);
+			case JudgeVerdict::CE:
+				return QColor(180, 80, 20);
+			default:
+				return QColor(120, 120, 120);
+		}
+	}
+
+	QVector<BatchContestantResult> m_contestants;
+	QVector<BatchEvalProblem> m_problems;
+	QTreeWidget *m_tree;
+};
+
 // ==================== 6. Mica 核心窗口 ====================
 class MicaWindow : public QMainWindow
 {
@@ -718,10 +873,15 @@ class MicaWindow : public QMainWindow
 		limitLayout->addWidget(m_refFactorEdit);
 		limitLayout->addStretch();
 
+		m_batchFolderContainer = new QWidget(this);
+		m_batchFolderContainer->setLayout(m_batchFolderRow);
+		m_batchFolderContainer->setVisible(false);
+
 		cardLayout->addLayout(pathLayout);
 		cardLayout->addLayout(paramLayout);
 		cardLayout->addLayout(limitLayout);
 		cardLayout->addWidget(m_outputEdit, 1);
+		cardLayout->addWidget(m_batchFolderContainer);
 
 		// 操作按钮聚拢右下角 (次要动作在左, 主动作在右)
 		QHBoxLayout *buttonRow = new QHBoxLayout();
@@ -791,6 +951,18 @@ class MicaWindow : public QMainWindow
 	QString m_lastCaseBase;				   // 最近评测源文件基名 (窗口标题用)
 	bool m_hasResults = false;			   // 是否已产生评测结果
 	EvaluatorCore *m_core;
+
+	bool m_batchMode = false;
+	QString m_batchBaseDir;
+	QVector<BatchEvalProblem> m_batchProblems;
+	QVector<BatchContestantResult> m_batchResults;
+	QToolButton *m_modeBtn = nullptr;
+	QMenu *m_modeMenu = nullptr;
+	QHBoxLayout *m_batchFolderRow = nullptr;
+	QWidget *m_batchFolderContainer = nullptr;
+	CustomLineEdit *m_batchFolderEdit = nullptr;
+	QPushButton *m_batchBrowseBtn = nullptr;
+	QPushButton *m_batchRunBtn = nullptr;
 
 	void refreshCalibration()
 	{
@@ -863,6 +1035,17 @@ class MicaWindow : public QMainWindow
 
 	void openDetails()
 	{
+		if (m_batchMode)
+		{
+			if (m_batchResults.isEmpty())
+			{
+				QMessageBox::information(this, "评测详情", "尚无批量评测结果。请先点击「批量评测」后再查看详情。");
+				return;
+			}
+			BatchResultsDialog *dlg = new BatchResultsDialog("批量评测详情", m_batchResults, m_batchProblems, this);
+			dlg->show();
+			return;
+		}
 		if (!m_hasResults)
 		{
 			QMessageBox::information(this, "评测详情", "尚无评测结果。请先点击「开始评测」后再查看详情。");
@@ -875,6 +1058,85 @@ class MicaWindow : public QMainWindow
 		}
 		CaseListDialog *dlg = new CaseListDialog(m_lastCaseBase, m_lastResults, this);
 		dlg->show();
+	}
+
+	void setMode(bool batch)
+	{
+		m_batchMode = batch;
+		m_runBtn->setVisible(!batch);
+		m_filePathEdit->setVisible(!batch);
+		m_browseBtn->setVisible(!batch);
+		m_batchFolderContainer->setVisible(batch);
+		if (batch)
+		{
+			m_batchRunBtn->setEnabled(!m_batchBaseDir.isEmpty());
+			appendOutput("\n[批量模式已启用]\n");
+		}
+	}
+
+	void runBatchEval()
+	{
+		if (m_batchBaseDir.isEmpty())
+			return;
+		m_batchRunBtn->setEnabled(false);
+		appendOutput("==================== 批量评测开始 ====================\n");
+		appendOutput("选手目录:" + m_batchBaseDir + "\n");
+
+		// 扫描主目录下所有 .cpp 文件，提取题目名称（去重后排序）
+		m_batchProblems.clear();
+		{
+			QDir base(m_batchBaseDir);
+			QStringList cppFiles = base.entryList(QStringList() << "*.cpp", QDir::Files, QDir::Name);
+			QSet<QString> seenNames;
+			for (const QString &f : cppFiles)
+			{
+				QString name = QFileInfo(f).baseName();
+				if (seenNames.contains(name))
+					continue;
+				seenNames.insert(name);
+				BatchEvalProblem p;
+				p.name = name;
+				m_batchProblems.append(p);
+			}
+		}
+		std::sort(m_batchProblems.begin(), m_batchProblems.end(),
+				  [](const BatchEvalProblem &a, const BatchEvalProblem &b) { return a.name < b.name; });
+
+		appendOutput(QString("发现 %1 道题目: ").arg(m_batchProblems.size()));
+		for (const BatchEvalProblem &p : m_batchProblems)
+			appendOutput(p.name + "  ");
+		appendOutput("\n");
+
+		QString flags = m_flagsEdit->text();
+		if (flags.isEmpty())
+			flags = "-std=c++17 -O2 -Wall";
+		int rawCore = m_coreEdit->text().toInt();
+		int core = rawCore;
+		if (core > 0)
+			core -= 1;
+		if (core < -1)
+			core = -1;
+
+		JudgeLimits limits;
+		limits.ojLimitMs = m_ojLimitEdit->text().toDouble();
+		limits.memLimitMB = m_memLimitEdit->text().toULongLong();
+		limits.tleHardScale = m_settings.tleHardScale;
+		limits.memHardScale = m_settings.memHardScale;
+		if (limits.ojLimitMs <= 0.0)
+			limits.ojLimitMs = 1000.0;
+		if (limits.memLimitMB == 0)
+			limits.memLimitMB = 256;
+
+		QString compileOut;
+		bool ok = m_core->batchEvaluate(m_batchBaseDir, flags, core, limits,
+										m_batchProblems, m_batchResults, compileOut, true); // 每题校准
+		appendOutput(compileOut);
+		if (!ok)
+			appendOutput("批量评测失败\n");
+		else
+			appendOutput("\n==================== 批量评测结束 ====================\n\n");
+		m_batchRunBtn->setEnabled(true);
+		m_hasResults = true;
 	}
 
 	void appendOutput(const QString &text)

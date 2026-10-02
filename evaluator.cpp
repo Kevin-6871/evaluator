@@ -1,5 +1,6 @@
 #include "evaluator.hpp"
 
+#include <algorithm>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -502,6 +503,189 @@ return 0;
 	m_wrapperWallLimitMs = wallLimitMs;
 	m_wrapperMemLimitBytes = memLimitBytes;
 	m_wrapperExeName = exeName;
+	return true;
+}
+// ==================== 批量评测 ====================
+bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, int core, const JudgeLimits &limits,
+								  const QVector<BatchEvalProblem> &problems, QVector<BatchContestantResult> &results,
+								  QString &compileOut, bool calibrationNeeded)
+{
+	results.clear();
+	compileOut.clear();
+
+	QDir base(baseDir);
+	if (!base.exists())
+	{
+		compileOut = "错误: 主目录不存在。\n";
+		return false;
+	}
+	// 只取直接子目录作为选手，按字母/数字顺序排序
+	QStringList dirEntries = base.entryList(QStringList() << "*", QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+	std::sort(dirEntries.begin(), dirEntries.end());
+
+	compileOut += QString("批量评测开始，选手数: %1，题目数: %2\n\n").arg(dirEntries.size()).arg(problems.size());
+
+	// 初始化每位选手的结果容器
+	QVector<BatchContestantResult> contestants;
+	contestants.reserve(dirEntries.size());
+	for (const QString &dirName : dirEntries)
+	{
+		BatchContestantResult cr;
+		cr.dirPath = baseDir + "/" + dirName;
+		cr.name = dirName;
+		cr.found = QFileInfo(cr.dirPath).isDir();
+		contestants.append(cr);
+	}
+
+	// 本地时限换算 (不变)
+	double speedFactor = myd::OJTimer::getInstance().getSpeedFactor();
+	if (speedFactor <= 0.0)
+		speedFactor = 1.0;
+	const double localCpuLimitMs = (limits.ojLimitMs <= 0.0) ? 0.0 : (limits.ojLimitMs / speedFactor);
+	const double wallLimitMs = (localCpuLimitMs <= 0.0) ? 0.0 : (localCpuLimitMs * (limits.tleHardScale > 0.0 ? limits.tleHardScale : 1.0));
+	const size_t memHardBytes = (limits.memLimitMB > 0) ? (size_t)((double)limits.memLimitMB * 1024.0 * 1024.0 * (limits.memHardScale > 0.0 ? limits.memHardScale : 1.0)) : 0;
+
+	// 按题目顺序依次评测，每完成一题校准一次
+	for (int pi = 0; pi < problems.size(); ++pi)
+	{
+		const BatchEvalProblem &prob = problems[pi];
+		compileOut += QString("\n---------- 题目 [%1] ----------\n").arg(prob.name);
+
+		for (int ci = 0; ci < contestants.size(); ++ci)
+		{
+			BatchContestantResult &cr = contestants[ci];
+			if (!cr.found)
+				continue;
+
+			QString srcPath = cr.dirPath + "/" + prob.name + ".cpp";
+			if (!QFileInfo::exists(srcPath))
+			{
+				TestCaseResult miss;
+				miss.index = pi + 1;
+				miss.inputFile = QStringLiteral("(未找到)");
+				miss.ansFile = QStringLiteral("(未找到)");
+				miss.verdict = JudgeVerdict::OK;
+				cr.results.append(miss);
+				compileOut += QString("  %1: 未找到源文件\n").arg(cr.name);
+				continue;
+			}
+
+			// 编译该选手该题
+			QString singleCompileOut;
+			if (!compile(srcPath, flags, singleCompileOut, prob.name))
+			{
+				TestCaseResult r;
+				r.index = pi + 1;
+				r.inputFile = prob.name + ".cpp";
+				r.ansFile = QStringLiteral("(缺)");
+				r.verdict = JudgeVerdict::CE;
+				cr.results.append(r);
+				compileOut += QString("  %1: CE\n").arg(cr.name);
+				continue;
+			}
+			compileOut += singleCompileOut;
+
+			// 准备测试样例: 使用 BatchEvalProblem 中预置的 testInFiles/testOutFiles
+			const QStringList &testIns = prob.testInFiles;
+			const QStringList &testOuts = prob.testOutFiles;
+			if (testIns.isEmpty())
+			{
+				TestCaseResult r;
+				r.index = pi + 1;
+				r.inputFile = prob.name + "(无测试数据)";
+				r.ansFile = QStringLiteral("(缺)");
+				r.verdict = JudgeVerdict::OK;
+				cr.results.append(r);
+				continue;
+			}
+
+			// 编译 wrapper 一次（同一题目所有选手共享相同的 limits）
+			QString wrapperOut;
+			if (!ensureWrapper(core, localCpuLimitMs, wallLimitMs, memHardBytes, prob.name + ".exe", wrapperOut))
+			{
+				compileOut += QString("  %1: wrapper 编译失败\n").arg(cr.name);
+				TestCaseResult r;
+				r.index = pi + 1;
+				r.inputFile = prob.name + ".cpp";
+				r.ansFile = QStringLiteral("(缺)");
+				r.verdict = JudgeVerdict::RUN_ERR;
+				cr.results.append(r);
+				continue;
+			}
+
+			// 逐组评测
+			for (int ti = 0; ti < testIns.size(); ++ti)
+			{
+				TestCaseResult r;
+				r.index = ti + 1;
+				r.inputFile = QFileInfo(testIns[ti]).fileName();
+				r.ansFile = testOuts[ti].isEmpty() ? QStringLiteral("(缺)") : QFileInfo(testOuts[ti]).fileName();
+
+				// 放置本组输入/答案到工作目录
+				QFile::remove(m_testDir + prob.name + ".in");
+				QFile::remove(m_testDir + prob.name + ".out");
+				QFile::remove(m_testDir + prob.name + ".ans");
+				QFile::copy(testIns[ti], m_testDir + prob.name + ".in");
+				if (!testOuts[ti].isEmpty())
+					QFile::copy(testOuts[ti], m_testDir + prob.name + ".ans");
+
+				// 运行被评测程序
+				QString runOut;
+				int v = JudgeVerdict::RUN_ERR;
+				bool ok = runPrepared(prob.name, limits.memLimitMB, r.cpuTimeMs, r.wallTimeMs, r.peakMemBytes, runOut, v);
+				r.ojTimeMs = myd::OJTimer::getInstance().toOJTime(r.cpuTimeMs);
+
+				if (!ok)
+				{
+					r.verdict = JudgeVerdict::RUN_ERR;
+				}
+				else if (v == JudgeVerdict::OK)
+				{
+					QFile outF(m_testDir + prob.name + ".out");
+					QFile ansF(m_testDir + prob.name + ".ans");
+					QString outText, ansText;
+					if (!outF.exists())
+					{
+						r.verdict = JudgeVerdict::WA;
+					}
+					else if (testOuts[ti].isEmpty() || !ansF.exists())
+					{
+						r.verdict = JudgeVerdict::WA;
+					}
+					else if (outF.open(QIODevice::ReadOnly | QIODevice::Text) && ansF.open(QIODevice::ReadOnly | QIODevice::Text))
+					{
+						QTextStream os(&outF);
+						QTextStream as(&ansF);
+						outText = os.readAll().trimmed();
+						ansText = as.readAll().trimmed();
+						r.verdict = (outText == ansText) ? JudgeVerdict::AC : JudgeVerdict::WA;
+					}
+					else
+					{
+						r.verdict = JudgeVerdict::WA;
+					}
+					r.actualOutput = outText;
+					r.expectedOutput = ansText;
+				}
+				else
+				{
+					r.verdict = v;
+				}
+				cr.results.append(r);
+			}
+		}
+		results = contestants;
+
+		// 每完成一道题目后自动校准
+		if (calibrationNeeded)
+		{
+			(void)myd::OJTimer::getInstance().doCalibrate(core, 3.0);
+			compileOut += QString("  [校准完成]\n");
+		}
+	}
+
+	results = contestants;
+	compileOut += "\n==================== 批量评测结束 ====================\n";
 	return true;
 }
 // ==================== 运行 <exeBase>.exe 并测量 ====================
