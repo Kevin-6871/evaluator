@@ -40,9 +40,11 @@
 #include <QMessageBox>
 #include <QHeaderView>
 #include <QTableWidget>
+#include <QThread>
 #include <QAbstractItemView>
 #include <QToolButton>
 #include <QMenu>
+#include <QRandomGenerator>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QComboBox>
@@ -650,6 +652,30 @@ class BatchResultsDialog : public QDialog
 				}
 				probItem->setExpanded(false); // 默认折叠
 				m_tree->setItemWidget(probItem, 0, tbl);
+				// 点击表格行 → 打开与普通模式相同的 DiffWindow
+				connect(tbl, &QTableWidget::cellClicked, this,
+						[this, tbl, ci, pi](int row, int)
+						{
+							if (row < 0 || row >= tbl->rowCount())
+								return;
+							if (ci < 0 || ci >= (int)m_contestants.size())
+								return;
+							const BatchContestantResult &cr = m_contestants[ci];
+							if (pi < 0 || pi >= (int)cr.problems.size())
+								return;
+							const BatchProblemResult &pr = cr.problems[pi];
+							if (row >= (int)pr.cases.size())
+								return;
+							const TestCaseResult &r = pr.cases[row];
+							const QString title = QString("测试点 %1 — %2 [%3]").arg(r.index).arg(r.inputFile).arg(verdictLabel(r.verdict));
+							const QString meta = QString("OJ %1 ms · 峰值 %2 MB · CPU %3 ms · 得分 %4")
+													 .arg(r.ojTimeMs, 0, 'f', 1)
+													 .arg(r.peakMemBytes / 1048576.0, 0, 'f', 1)
+													 .arg(r.cpuTimeMs, 0, 'f', 1)
+													 .arg(r.score);
+							auto *w = new DiffWindow(title, r.expectedOutput, r.actualOutput, meta, this);
+							w->show();
+						});
 			}
 		}
 		m_tree->expandAll(); // 选手节点默认展开
@@ -673,7 +699,7 @@ class BatchResultsDialog : public QDialog
 					if (!tbl)
 						return;
 					if (tbl->rowCount() != pr.cases.size())
-						rebuildInlineTable(item, pr);
+						rebuildInlineTable(item, pr, ci, pi);
 					else
 					{
 						for (int ti = 0; ti < pr.cases.size(); ++ti)
@@ -742,7 +768,7 @@ class BatchResultsDialog : public QDialog
 		}
 	}
 
-	void rebuildInlineTable(QTreeWidgetItem *probItem, const BatchProblemResult &pr)
+	void rebuildInlineTable(QTreeWidgetItem *probItem, const BatchProblemResult &pr, int ci, int pi)
 	{
 		QTableWidget *oldTbl = qobject_cast<QTableWidget *>(m_tree->itemWidget(probItem, 0));
 		if (oldTbl)
@@ -788,6 +814,31 @@ class BatchResultsDialog : public QDialog
 			}
 		}
 		m_tree->setItemWidget(probItem, 0, tbl);
+		// 记录选手/题目索引供点击处理
+		probItem->setData(0, Qt::UserRole + 1, pi);
+		connect(tbl, &QTableWidget::cellClicked, this,
+				[this, tbl, ci, pi](int row, int)
+				{
+					if (row < 0 || row >= tbl->rowCount())
+						return;
+					if (ci < 0 || ci >= (int)m_contestants.size())
+						return;
+					const BatchContestantResult &cr = m_contestants[ci];
+					if (pi < 0 || pi >= (int)cr.problems.size())
+						return;
+					const BatchProblemResult &pr = cr.problems[pi];
+					if (row >= (int)pr.cases.size())
+						return;
+					const TestCaseResult &r = pr.cases[row];
+					const QString title = QString("测试点 %1 — %2 [%3]").arg(r.index).arg(r.inputFile).arg(verdictLabel(r.verdict));
+					const QString meta = QString("OJ %1 ms · 峰值 %2 MB · CPU %3 ms · 得分 %4")
+											 .arg(r.ojTimeMs, 0, 'f', 1)
+											 .arg(r.peakMemBytes / 1048576.0, 0, 'f', 1)
+											 .arg(r.cpuTimeMs, 0, 'f', 1)
+											 .arg(r.score);
+					auto *w = new DiffWindow(title, r.expectedOutput, r.actualOutput, meta, this);
+					w->show();
+				});
 	}
 
 	QVector<BatchContestantResult> m_contestants;
@@ -795,6 +846,43 @@ class BatchResultsDialog : public QDialog
 	QLabel *m_progressLabel;
 	int m_completedCases = 0;
 	int m_totalCases = 0;
+};
+
+// ==================== 批量评测异步工作线程 ====================
+class BatchEvalWorker : public QObject
+{
+	Q_OBJECT
+  public:
+	explicit BatchEvalWorker(EvaluatorCore *core, const QString &baseDir, const QString &flags, int coreId,
+							 const JudgeLimits &limits, const QVector<BatchEvalProblem> &problems,
+							 bool calibrationNeeded, QObject *parent = nullptr)
+		: QObject(parent), m_core(core), m_baseDir(baseDir), m_flags(flags), m_coreId(coreId),
+		  m_limits(limits), m_problems(problems), m_calibrationNeeded(calibrationNeeded)
+	{
+	}
+
+  public slots:
+	void run()
+	{
+		bool ok = m_core->batchEvaluate(m_baseDir, m_flags, m_coreId, m_limits,
+										m_problems, m_results, m_output, m_calibrationNeeded, &m_conflictDetected);
+		emit finished(ok, m_conflictDetected, m_output, m_results);
+	}
+
+  signals:
+	void finished(bool ok, bool conflictDetected, const QString &output, const QVector<BatchContestantResult> &results);
+
+  private:
+	EvaluatorCore *m_core;
+	QString m_baseDir;
+	QString m_flags;
+	int m_coreId;
+	JudgeLimits m_limits;
+	QVector<BatchEvalProblem> m_problems;
+	bool m_calibrationNeeded;
+	bool m_conflictDetected = false;
+	QString m_output;
+	QVector<BatchContestantResult> m_results;
 };
 
 // ==================== 6. Mica 核心窗口 ====================
@@ -1021,17 +1109,12 @@ class MicaWindow : public QMainWindow
 					{
 						m_batchFolderEdit->setText(dir);
 						m_batchBaseDir = dir;
-						m_batchRunBtn->setEnabled(true);
+						updateBatchRunBtnState();
 					}
 				});
-		m_batchRunBtn = new QPushButton("批量评测", m_batchFolderContainer);
-		m_batchRunBtn->setToolTip("对选手目录下所有子文件夹进行批量评测.");
-		m_batchRunBtn->setEnabled(false);
-		connect(m_batchRunBtn, &QPushButton::clicked, this, [this]() { runBatchEval(); });
 		m_batchFolderRow->addWidget(batchDirLabel);
 		m_batchFolderRow->addWidget(m_batchFolderEdit, 1);
 		m_batchFolderRow->addWidget(m_batchBrowseBtn);
-		m_batchFolderRow->addWidget(m_batchRunBtn);
 		m_batchFolderContainer->setVisible(false);
 
 		cardLayout->addWidget(m_batchFolderContainer);
@@ -1069,11 +1152,34 @@ class MicaWindow : public QMainWindow
 		m_core = new EvaluatorCore(exeDir);
 		applySettings();
 		refreshCalibration();
+		// 初始化日志文件
+		initLog();
 	}
 
 	~MicaWindow()
 	{
+		if (m_logFile)
+		{
+			m_logFile->close();
+			delete m_logFile;
+			m_logFile = nullptr;
+		}
 		delete m_core;
+	}
+
+	void initLog()
+	{
+		if (m_logFile)
+		{
+			m_logFile->close();
+			delete m_logFile;
+			m_logFile = nullptr;
+		}
+		QString workDir = QCoreApplication::applicationDirPath() + "/evaluator_work_" + QString::number(QRandomGenerator::global()->bounded(1000000, 9999999));
+		QDir().mkpath(workDir);
+		m_logFilePath = workDir + "/record.log";
+		m_logFile = new QFile(m_logFilePath);
+		m_logFile->open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Append);
 	}
 
   protected:
@@ -1137,7 +1243,17 @@ class MicaWindow : public QMainWindow
 	QWidget *m_batchFolderContainer = nullptr;
 	CustomLineEdit *m_batchFolderEdit = nullptr;
 	QPushButton *m_batchBrowseBtn = nullptr;
-	QPushButton *m_batchRunBtn = nullptr;
+
+	// 批量评测异步执行
+	QThread *m_batchThread = nullptr;
+	BatchEvalWorker *m_batchWorker = nullptr;
+	QString m_logFilePath;				 // 日志文件路径 evaluator_work_{rand}/record.log
+	QFile *m_logFile = nullptr;			 // 日志文件句柄
+
+	void updateBatchRunBtnState()
+	{
+		m_runBtn->setEnabled(!m_batchBaseDir.isEmpty() && m_batchMode);
+	}
 
 	void refreshCalibration()
 	{
@@ -1283,9 +1399,16 @@ class MicaWindow : public QMainWindow
 
 	void runBatchEval()
 	{
+		// 兼容旧调用: 转发到 startBatchEval
+		startBatchEval();
+	}
+
+	void startBatchEval()
+	{
 		if (m_batchBaseDir.isEmpty())
 			return;
-		m_batchRunBtn->setEnabled(false);
+		// 禁用按钮，防止重复触发
+		m_runBtn->setEnabled(false);
 		appendOutput("==================== 批量评测开始 ====================\n");
 		appendOutput("选手目录:" + m_batchBaseDir + "\n");
 
@@ -1339,31 +1462,51 @@ class MicaWindow : public QMainWindow
 		if (limits.memLimitMB == 0)
 			limits.memLimitMB = 256;
 
-		QString compileOut;
-		// 预估总测试点数用于进度显示
-		int totalCases = 0;
-		for (const BatchEvalProblem &p : m_batchProblems)
-			totalCases += 10; // 预估每道题最多10组
-		if (totalCases > 0 && m_batchResultsDialog)
-			m_batchResultsDialog->setProgress(0, totalCases);
-		bool ok = m_core->batchEvaluate(m_batchBaseDir, flags, core, limits,
-										m_batchProblems, m_batchResults, compileOut, true); // 每题校准
-		appendOutput(compileOut);
-		if (!ok)
+		// 创建异步工作线程
+		if (m_batchThread)
+		{
+			m_batchThread->quit();
+			m_batchThread->wait();
+			delete m_batchThread;
+			m_batchThread = nullptr;
+		}
+		if (m_batchWorker)
+		{
+			m_batchWorker->deleteLater();
+			m_batchWorker = nullptr;
+		}
+		m_batchThread = new QThread(this);
+		m_batchWorker = new BatchEvalWorker(m_core, m_batchBaseDir, flags, core, limits, m_batchProblems, true);
+		m_batchWorker->moveToThread(m_batchThread);
+
+		connect(m_batchThread, &QThread::finished, m_batchWorker, &QObject::deleteLater);
+		connect(m_batchThread, &QThread::started, m_batchWorker, &BatchEvalWorker::run);
+		connect(m_batchWorker, &BatchEvalWorker::finished, this, &MicaWindow::onBatchEvalFinished);
+		m_batchThread->start();
+	}
+
+	void onBatchEvalFinished(bool ok, bool conflictDetected, const QString &output, const QVector<BatchContestantResult> &results)
+	{
+		appendOutput(output);
+		if (conflictDetected)
+		{
+			appendOutput("错误: 检测到倍率(*)与权重(@)同时作用于同一测试点, 已终止评测\n");
+		}
+		else if (!ok)
+		{
 			appendOutput("批量评测失败\n");
-		else
-			appendOutput("\n==================== 批量评测结束 ====================\n\n");
-		m_batchRunBtn->setEnabled(true);
+		}
+		m_batchResults = results;
 		m_hasResults = true;
-		// 更新进度标签
+		// 打开/刷新详情弹窗
 		if (m_batchResultsDialog)
 		{
-			int done = 0;
-			for (const auto &cr : m_batchResults)
-				for (const auto &pr : cr.problems)
-					done += (int)pr.cases.size();
-			m_batchResultsDialog->setProgress(done, totalCases);
+			m_batchResultsDialog->close();
+			m_batchResultsDialog->deleteLater();
 		}
+		m_batchResultsDialog = new BatchResultsDialog("批量评测详情", m_batchResults, this);
+		m_batchResultsDialog->show();
+		m_runBtn->setEnabled(!m_batchBaseDir.isEmpty());
 	}
 
 	void appendOutput(const QString &text)
@@ -1371,6 +1514,13 @@ class MicaWindow : public QMainWindow
 		m_outputEdit->moveCursor(QTextCursor::End);
 		m_outputEdit->insertPlainText(text);
 		m_outputEdit->moveCursor(QTextCursor::End);
+		// 同步写入日志文件
+		if (m_logFile && m_logFile->isOpen())
+		{
+			QTextStream out(m_logFile);
+			out << text;
+			out.flush();
+		}
 	}
 
 	void appendResultTable(const QVector<TestCaseResult> &results)

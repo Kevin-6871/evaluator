@@ -134,7 +134,7 @@ class EvaluatorCore
 	// calibrationNeeded: 若为 true，每评完一题后重新校准
 	bool batchEvaluate(const QString &baseDir, const QString &flags, int core, const JudgeLimits &limits,
 					   const QVector<BatchEvalProblem> &problems, QVector<BatchContestantResult> &results,
-					   QString &compileOut, bool calibrationNeeded);
+					   QString &compileOut, bool calibrationNeeded, bool *conflictDetected = nullptr);
 	// 探测 <base>-N.in / <base>_N.in 与 <base>-N.out / <base>_N.out (N=1..100)。
 	// inputFiles/ansFiles 依次存放每组输入/答案的绝对路径; 若某组只有输入没有答案,
 	// 对应 ansFiles 为空字符串。返回找到的组数。

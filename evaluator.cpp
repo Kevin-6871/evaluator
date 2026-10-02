@@ -60,37 +60,40 @@ struct StemMeta
 {
 	int multiplier = 1;
 	int weight = 0;
+	bool hasConflict = false; // *N 与 @N 同时出现 → 互斥
 };
 
 StemMeta parseStemMeta(const QString &stem)
 {
 	StemMeta m;
 	int n = stem.size();
+	bool hasStar = false, hasAt = false;
 	for (int i = n - 1; i >= 0; --i)
 	{
-		if (stem[i] == '*' || stem[i] == '@')
+		if (stem[i] == '*')
 		{
+			hasStar = true;
 			QString numStr;
 			for (int j = i + 1; j < n && stem[j].isDigit(); ++j)
 				numStr += stem[j];
-			if (!numStr.isEmpty())
-			{
-				int v = numStr.toInt();
-				if (v > 0)
-				{
-					if (stem[i] == '*')
-						m.multiplier = v;
-					else
-						m.weight = v;
-					break;
-				}
-			}
+			if (!numStr.isEmpty() && numStr.toInt() > 0)
+				m.multiplier = numStr.toInt();
+		}
+		else if (stem[i] == '@')
+		{
+			hasAt = true;
+			QString numStr;
+			for (int j = i + 1; j < n && stem[j].isDigit(); ++j)
+				numStr += stem[j];
+			if (!numStr.isEmpty() && numStr.toInt() > 0)
+				m.weight = numStr.toInt();
 		}
 		else if (!stem[i].isDigit() && !stem[i].isLetter() && stem[i] != '-' && stem[i] != '_' && stem[i] != '.')
 		{
 			break;
 		}
 	}
+	m.hasConflict = hasStar && hasAt; // 倍率与权重同时存在 → 互斥冲突
 	return m;
 }
 
@@ -593,10 +596,12 @@ return 0;
 // ==================== 批量评测 ====================
 bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, int core, const JudgeLimits &limits,
 								  const QVector<BatchEvalProblem> &problems, QVector<BatchContestantResult> &results,
-								  QString &compileOut, bool calibrationNeeded)
+								  QString &compileOut, bool calibrationNeeded, bool *conflictDetected)
 {
 	results.clear();
 	compileOut.clear();
+	if (conflictDetected)
+		*conflictDetected = false;
 
 	QDir base(baseDir);
 	if (!base.exists())
@@ -715,6 +720,18 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 			caseMeta.reserve(testIns.size());
 			for (int ti = 0; ti < testIns.size(); ++ti)
 				caseMeta.append(parseStemMeta(QFileInfo(testIns[ti]).completeBaseName()));
+			// 检查倍率与权重互斥冲突
+			for (int ti = 0; ti < (int)caseMeta.size(); ++ti)
+			{
+				if (caseMeta[ti].hasConflict)
+				{
+					if (conflictDetected)
+						*conflictDetected = true;
+					compileOut += QString("错误: 测试点文件 '%1' 同时包含倍率(*)和权重(@), 两者不可共存\n")
+										  .arg(QFileInfo(testIns[ti]).fileName());
+					return false;
+				}
+			}
 
 			if (!wrapperTried)
 			{
