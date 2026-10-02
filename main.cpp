@@ -446,57 +446,79 @@ class CaseListDialog : public QDialog
 		hint->setStyleSheet("color:#888;");
 		v->addWidget(hint);
 
-		// 真表格列: 解决竖列对齐问题 (测试点/输入文件/判定/用时/内存)
-		m_table = new QTableWidget(results.size(), 5, this);
-		m_table->setHorizontalHeaderLabels({"测试点", "输入文件", "判定", "OJ 用时(ms)", "峰值(MB)"});
+		// 真表格列: 编号 / 子任务 / CPU时间 / OI时间 / 内存 / 状态 / 得分
+		m_table = new QTableWidget(results.size(), 7, this);
+		m_table->setHorizontalHeaderLabels({QStringLiteral("编号"), QStringLiteral("子任务"), QStringLiteral("CPU时间(ms)"), QStringLiteral("OI时间(ms)"), QStringLiteral("内存(MB)"), QStringLiteral("状态"), QStringLiteral("得分")});
 		m_table->verticalHeader()->setVisible(false);
 		m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 		m_table->setSelectionMode(QAbstractItemView::NoSelection); // 不保留蓝色选中驻留标记
 		m_table->setAlternatingRowColors(true);
 		m_table->horizontalHeader()->setStretchLastSection(false);
 		m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-		m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch); // 输入文件列自动占满
-		m_table->setColumnWidth(0, 72);												// 测试点
-		m_table->setColumnWidth(2, 58);												// 判定
-		m_table->setColumnWidth(3, 118);											// OJ 用时(ms)
-		m_table->setColumnWidth(4, 94);												// 峰值(MB)
+		m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch); // 子任务列自动占满
+		m_table->setColumnWidth(0, 50);				// 编号
+		m_table->setColumnWidth(2, 90);			// CPU时间
+		m_table->setColumnWidth(3, 90);			// OI时间
+		m_table->setColumnWidth(4, 80);			// 内存
+		m_table->setColumnWidth(5, 56);			// 状态
+		m_table->setColumnWidth(6, 56);			// 得分
 
 		for (int i = 0; i < results.size(); ++i)
 		{
 			const TestCaseResult &r = results[i];
+			QString statusStr;
 			QColor c(120, 120, 120);
-			switch (r.verdict)
+			if (r.verdict == JudgeVerdict::OK && r.score == 0 && r.index > 0)
 			{
-				case JudgeVerdict::AC:
-					c = QColor(0, 130, 60);
-					break;
-				case JudgeVerdict::WA:
-					c = QColor(200, 40, 40);
-					break;
-				case JudgeVerdict::TLE_CPU:
-				case JudgeVerdict::TLE_WALL:
-				case JudgeVerdict::MLE:
-					c = QColor(200, 120, 20);
-					break;
-				default:
-					break;
+				statusStr = "WJ";
+				c = QColor(160, 160, 160);
+			}
+			else
+			{
+				statusStr = verdictLabel(r.verdict);
+				switch (r.verdict)
+				{
+					case JudgeVerdict::AC:
+						c = QColor(0, 130, 60);
+						break;
+					case JudgeVerdict::WA:
+						c = QColor(200, 40, 40);
+						break;
+					case JudgeVerdict::TLE_CPU:
+					case JudgeVerdict::TLE_WALL:
+					case JudgeVerdict::MLE:
+						c = QColor(200, 120, 20);
+						break;
+					default:
+						break;
+				}
 			}
 			QTableWidgetItem *idxItem = new QTableWidgetItem(QString::number(r.index));
 			idxItem->setData(Qt::UserRole, r.index);
-			idxItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-			QTableWidgetItem *fileItem = new QTableWidgetItem(r.inputFile);
-			QTableWidgetItem *verdictItem = new QTableWidgetItem(verdictLabel(r.verdict));
-			verdictItem->setForeground(c);
-			verdictItem->setTextAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
-			QTableWidgetItem *ojItem = new QTableWidgetItem(QString::number(r.ojTimeMs, 'f', 1));
+			idxItem->setTextAlignment(Qt::AlignCenter | Qt::AlignVCenter);
+			QTableWidgetItem *subItem = new QTableWidgetItem(QString()); // 子任务预留
+			subItem->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+			QTableWidgetItem *cpuItem = new QTableWidgetItem(QString("%1").arg(r.cpuTimeMs, 0, 'f', 1));
+			cpuItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+			QTableWidgetItem *ojItem = new QTableWidgetItem(QString("%1").arg(r.ojTimeMs, 0, 'f', 1));
 			ojItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
 			QTableWidgetItem *memItem = new QTableWidgetItem(QString("%1").arg(r.peakMemBytes / 1048576.0, 0, 'f', 1));
 			memItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+			QTableWidgetItem *verdictItem = new QTableWidgetItem(statusStr);
+			verdictItem->setForeground(c);
+			verdictItem->setTextAlignment(Qt::AlignCenter | Qt::AlignVCenter);
+			int sc = r.score > 0 ? r.score : (r.verdict == JudgeVerdict::AC ? 100 : 0);
+			QTableWidgetItem *scoreItem = new QTableWidgetItem(r.score > 0 ? QString::number(r.score) : QString());
+			scoreItem->setTextAlignment(Qt::AlignCenter | Qt::AlignVCenter);
+			if (r.verdict == JudgeVerdict::AC)
+				scoreItem->setForeground(QColor(0, 130, 60));
 			m_table->setItem(i, 0, idxItem);
-			m_table->setItem(i, 1, fileItem);
-			m_table->setItem(i, 2, verdictItem);
+			m_table->setItem(i, 1, subItem);
+			m_table->setItem(i, 2, cpuItem);
 			m_table->setItem(i, 3, ojItem);
 			m_table->setItem(i, 4, memItem);
+			m_table->setItem(i, 5, verdictItem);
+			m_table->setItem(i, 6, scoreItem);
 		}
 		connect(m_table, &QTableWidget::cellClicked, this,
 				[this](int row, int)
@@ -512,7 +534,7 @@ class CaseListDialog : public QDialog
 						if (r.index != idx)
 							continue;
 						const QString title = QString("测试点 %1 — %2 [%3]").arg(r.index).arg(r.inputFile).arg(verdictLabel(r.verdict));
-						const QString meta = QString("OJ %1 ms · 峰值 %2 MB · %3").arg(r.ojTimeMs, 0, 'f', 1).arg(r.peakMemBytes / 1048576.0, 0, 'f', 1).arg(r.inputFile);
+						const QString meta = QString("OJ %1 ms · 峰值 %2 MB · CPU %3 ms · 得分 %4").arg(r.ojTimeMs, 0, 'f', 1).arg(r.peakMemBytes / 1048576.0, 0, 'f', 1).arg(r.cpuTimeMs, 0, 'f', 1).arg(r.score);
 						DiffWindow *w = new DiffWindow(title, r.expectedOutput, r.actualOutput, meta, this);
 						w->show();
 					}
@@ -536,32 +558,30 @@ class BatchResultsDialog : public QDialog
 		setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint);
 		setWindowModality(Qt::NonModal);
 		setAttribute(Qt::WA_DeleteOnClose);
-		resize(760, 560);
+		resize(820, 620);
 
 		QVBoxLayout *v = new QVBoxLayout(this);
 		v->setContentsMargins(8, 8, 8, 6);
 		v->setSpacing(4);
 
-		QLabel *hint = new QLabel(QStringLiteral("共 %1 位选手, 展开查看各题得分, 单击题目行查看测试点详情").arg(contestants.size()), this);
-		hint->setStyleSheet("color:#888;");
-		v->addWidget(hint);
+		m_progressLabel = new QLabel(this);
+		m_progressLabel->setStyleSheet("color:#888;");
+		v->addWidget(m_progressLabel);
 
 		m_tree = new QTreeWidget(this);
 		m_tree->header()->setVisible(false);
 		m_tree->setHeaderLabels({QStringLiteral("选手 / 题目")});
 		m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
 		m_tree->setSelectionMode(QAbstractItemView::NoSelection);
-		m_tree->setColumnWidth(0, 420);
+		m_tree->setColumnWidth(0, 460);
 
-		// 填充树: 选手 → 各题目
+		// 填充树: 选手 → 各题目 (默认展开选手, 折叠题目)
 		for (int ci = 0; ci < contestants.size(); ++ci)
 		{
 			const BatchContestantResult &cr = contestants[ci];
 			QTreeWidgetItem *contItem = new QTreeWidgetItem(m_tree);
 			contItem->setText(0, cr.name);
-			contItem->setData(0, Qt::UserRole, ci); // 存选手索引供点击时取结果
-			contItem->setFlags(contItem->flags() | Qt::ItemIsUserCheckable);
-			contItem->setCheckState(0, Qt::Checked);
+			contItem->setData(0, Qt::UserRole, ci);
 
 			if (!cr.found)
 			{
@@ -575,7 +595,7 @@ class BatchResultsDialog : public QDialog
 			{
 				const BatchProblemResult &pr = cr.problems[pi];
 				QTreeWidgetItem *probItem = new QTreeWidgetItem(contItem);
-				probItem->setData(0, Qt::UserRole, pi); // 存题目序号
+				probItem->setData(0, Qt::UserRole, pi);
 
 				if (!pr.srcFound)
 				{
@@ -584,47 +604,107 @@ class BatchResultsDialog : public QDialog
 					continue;
 				}
 
-				const double pct = pr.totalCount > 0 ? (double)pr.acCount / pr.totalCount * 100.0 : 0.0;
-				probItem->setText(0, QStringLiteral("  %1: %2    得分 %3/%4 (%5%)")
-										 .arg(pr.problemName, JudgeVerdict::toString(pr.verdict))
-										 .arg(pr.acCount)
-										 .arg(pr.totalCount)
-										 .arg(pct, 0, 'f', 1));
+				QString scoreStr = pr.scoreError ? " [测试点编制错误]"
+												 : QString("  得分 %1%").arg(pr.score);
+				probItem->setText(0, QStringLiteral("  %1: %2%3")
+										 .arg(pr.problemName, JudgeVerdict::toString(pr.verdict), scoreStr));
 				probItem->setForeground(0, verdictColor(pr.verdict));
+
+				// 内联详情表格 (默认折叠, 展开题目时显示)
+				QTableWidget *tbl = new QTableWidget(pr.cases.size(), 7, this);
+				tbl->setHorizontalHeaderLabels({QStringLiteral("编号"), QStringLiteral("子任务"), QStringLiteral("CPU(ms)"), QStringLiteral("OI(ms)"), QStringLiteral("内存(MB)"), QStringLiteral("状态"), QStringLiteral("得分")});
+				tbl->verticalHeader()->setVisible(false);
+				tbl->setEditTriggers(QAbstractItemView::NoEditTriggers);
+				tbl->setSelectionMode(QAbstractItemView::NoSelection);
+				tbl->horizontalHeader()->setStretchLastSection(true);
+				tbl->setColumnWidth(0, 48);
+				tbl->setColumnWidth(2, 72);
+				tbl->setColumnWidth(3, 72);
+				tbl->setColumnWidth(4, 72);
+				tbl->setColumnWidth(5, 54);
+				tbl->setColumnWidth(6, 50);
+				tbl->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+				for (int ti = 0; ti < pr.cases.size(); ++ti)
+				{
+					const TestCaseResult &r = pr.cases[ti];
+					QString statusStr = verdictLabel(r.verdict);
+					QColor sc = verdictColor(r.verdict);
+					for (int col = 0; col < 7; ++col)
+					{
+						QTableWidgetItem *it = new QTableWidgetItem();
+						switch (col)
+						{
+							case 0: it->setText(QString::number(r.index)); break;
+							case 1: it->setText(QString()); break;
+							case 2: it->setText(QString("%1").arg(r.cpuTimeMs, 0, 'f', 1)); break;
+							case 3: it->setText(QString("%1").arg(r.ojTimeMs, 0, 'f', 1)); break;
+							case 4: it->setText(QString("%1").arg(r.peakMemBytes / 1048576.0, 0, 'f', 1)); break;
+							case 5: it->setText(statusStr); break;
+							case 6: it->setText(r.score > 0 ? QString::number(r.score) : QString()); break;
+						}
+						it->setTextAlignment(Qt::AlignCenter | Qt::AlignVCenter);
+						if (col == 5 || col == 6)
+							it->setForeground(sc);
+						tbl->setItem(ti, col, it);
+					}
+				}
+				probItem->setExpanded(false); // 默认折叠
+				m_tree->setItemWidget(probItem, 0, tbl);
 			}
 		}
-		m_tree->expandAll();
+		m_tree->expandAll(); // 选手节点默认展开
 
-		connect(m_tree, &QTreeWidget::itemClicked, this,
-				[this](QTreeWidgetItem *item, int col)
+		connect(m_tree, &QTreeWidget::itemExpanded, this,
+				[this](QTreeWidgetItem *item)
 				{
-					Q_UNUSED(col);
 					if (!item || !item->parent())
 						return;
-					const int ci = item->parent()->data(0, Qt::UserRole).toInt();
-					const int pi = item->data(0, Qt::UserRole).toInt();
-					if (ci < 0 || ci >= m_contestants.size())
+					int pi = item->data(0, Qt::UserRole).toInt();
+					if (pi < 0)
+						return;
+					int ci = item->parent()->data(0, Qt::UserRole).toInt();
+					if (ci < 0 || ci >= (int)m_contestants.size())
 						return;
 					const BatchContestantResult &cr = m_contestants[ci];
-					if (!cr.found || pi < 0 || pi >= cr.problems.size())
+					if (pi >= (int)cr.problems.size() || !cr.problems[pi].srcFound)
 						return;
 					const BatchProblemResult &pr = cr.problems[pi];
-					QVector<TestCaseResult> results = pr.cases;
-					if (results.isEmpty())
+					QTableWidget *tbl = qobject_cast<QTableWidget *>(m_tree->itemWidget(item, 0));
+					if (!tbl)
+						return;
+					if (tbl->rowCount() != pr.cases.size())
+						rebuildInlineTable(item, pr);
+					else
 					{
-						// "未找到"/"无测试数据": 用占位行, 保持与普通模式一致的详情窗口
-						TestCaseResult miss;
-						miss.index = 1;
-						miss.inputFile = pr.srcFound ? QStringLiteral("(无测试数据)") : QStringLiteral("(未找到)");
-						miss.ansFile = miss.inputFile;
-						miss.verdict = JudgeVerdict::OK;
-						results.append(miss);
+						for (int ti = 0; ti < pr.cases.size(); ++ti)
+						{
+							const TestCaseResult &r = pr.cases[ti];
+							QTableWidgetItem *vItem = tbl->item(ti, 5);
+							if (vItem)
+							{
+								vItem->setText(verdictLabel(r.verdict));
+								vItem->setForeground(verdictColor(r.verdict));
+							}
+							QTableWidgetItem *sItem = tbl->item(ti, 6);
+							if (sItem && r.score > 0)
+							{
+								sItem->setText(QString::number(r.score));
+								sItem->setForeground(verdictColor(r.verdict));
+							}
+						}
 					}
-					const QString caseName = cr.name + QStringLiteral(" / ") + pr.problemName;
-					CaseListDialog *dlg = new CaseListDialog(caseName, results, this);
-					dlg->show();
 				});
+
+		updateProgressLabel();
 		v->addWidget(m_tree, 1);
+	}
+
+	// 外部调用: 刷新进度标签
+	void setProgress(int completed, int total)
+	{
+		m_completedCases = completed;
+		m_totalCases = total;
+		updateProgressLabel();
 	}
 
   private:
@@ -647,8 +727,74 @@ class BatchResultsDialog : public QDialog
 		}
 	}
 
+	void updateProgressLabel()
+	{
+		if (m_totalCases <= 0)
+		{
+			m_progressLabel->setText(QStringLiteral("共 %1 位选手").arg(m_contestants.size()));
+		}
+		else
+		{
+			m_progressLabel->setText(QStringLiteral("已完整 %1/%2 测试点  |  共 %3 位选手")
+											 .arg(m_completedCases)
+											 .arg(m_totalCases)
+											 .arg(m_contestants.size()));
+		}
+	}
+
+	void rebuildInlineTable(QTreeWidgetItem *probItem, const BatchProblemResult &pr)
+	{
+		QTableWidget *oldTbl = qobject_cast<QTableWidget *>(m_tree->itemWidget(probItem, 0));
+		if (oldTbl)
+		{
+			m_tree->removeItemWidget(probItem, 0);
+			oldTbl->deleteLater();
+		}
+		QTableWidget *tbl = new QTableWidget(pr.cases.size(), 7, this);
+		tbl->setHorizontalHeaderLabels({QStringLiteral("编号"), QStringLiteral("子任务"), QStringLiteral("CPU(ms)"), QStringLiteral("OI(ms)"), QStringLiteral("内存(MB)"), QStringLiteral("状态"), QStringLiteral("得分")});
+		tbl->verticalHeader()->setVisible(false);
+		tbl->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		tbl->setSelectionMode(QAbstractItemView::NoSelection);
+		tbl->horizontalHeader()->setStretchLastSection(true);
+		tbl->setColumnWidth(0, 48);
+		tbl->setColumnWidth(2, 72);
+		tbl->setColumnWidth(3, 72);
+		tbl->setColumnWidth(4, 72);
+		tbl->setColumnWidth(5, 54);
+		tbl->setColumnWidth(6, 50);
+		tbl->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+		for (int ti = 0; ti < pr.cases.size(); ++ti)
+		{
+			const TestCaseResult &r = pr.cases[ti];
+			QString statusStr = verdictLabel(r.verdict);
+			QColor sc = verdictColor(r.verdict);
+			for (int col = 0; col < 7; ++col)
+			{
+				QTableWidgetItem *it = new QTableWidgetItem();
+				switch (col)
+				{
+					case 0: it->setText(QString::number(r.index)); break;
+					case 1: it->setText(QString()); break;
+					case 2: it->setText(QString("%1").arg(r.cpuTimeMs, 0, 'f', 1)); break;
+					case 3: it->setText(QString("%1").arg(r.ojTimeMs, 0, 'f', 1)); break;
+					case 4: it->setText(QString("%1").arg(r.peakMemBytes / 1048576.0, 0, 'f', 1)); break;
+					case 5: it->setText(statusStr); break;
+					case 6: it->setText(r.score > 0 ? QString::number(r.score) : QString()); break;
+				}
+				it->setTextAlignment(Qt::AlignCenter | Qt::AlignVCenter);
+				if (col == 5 || col == 6)
+					it->setForeground(sc);
+				tbl->setItem(ti, col, it);
+			}
+		}
+		m_tree->setItemWidget(probItem, 0, tbl);
+	}
+
 	QVector<BatchContestantResult> m_contestants;
 	QTreeWidget *m_tree;
+	QLabel *m_progressLabel;
+	int m_completedCases = 0;
+	int m_totalCases = 0;
 };
 
 // ==================== 6. Mica 核心窗口 ====================
@@ -984,6 +1130,7 @@ class MicaWindow : public QMainWindow
 	QAction *m_modeBatch  = nullptr; // 菜单 "批量" 选项 (带 √)
 	QVector<BatchEvalProblem> m_batchProblems;
 	QVector<BatchContestantResult> m_batchResults;
+	BatchResultsDialog *m_batchResultsDialog = nullptr; // 复用已有弹窗, 避免重复创建
 	QToolButton *m_modeBtn = nullptr;
 	QMenu *m_modeMenu = nullptr;
 	QHBoxLayout *m_batchFolderRow = nullptr;
@@ -1070,8 +1217,13 @@ class MicaWindow : public QMainWindow
 				QMessageBox::information(this, "评测详情", "尚无批量评测结果。请先点击「批量评测」后再查看详情。");
 				return;
 			}
-			BatchResultsDialog *dlg = new BatchResultsDialog("批量评测详情", m_batchResults, this);
-			dlg->show();
+			if (m_batchResultsDialog)
+			{
+				m_batchResultsDialog->close();
+				m_batchResultsDialog->deleteLater();
+			}
+			m_batchResultsDialog = new BatchResultsDialog("批量评测详情", m_batchResults, this);
+			m_batchResultsDialog->show();
 			return;
 		}
 		if (!m_hasResults)
@@ -1188,6 +1340,12 @@ class MicaWindow : public QMainWindow
 			limits.memLimitMB = 256;
 
 		QString compileOut;
+		// 预估总测试点数用于进度显示
+		int totalCases = 0;
+		for (const BatchEvalProblem &p : m_batchProblems)
+			totalCases += 10; // 预估每道题最多10组
+		if (totalCases > 0 && m_batchResultsDialog)
+			m_batchResultsDialog->setProgress(0, totalCases);
 		bool ok = m_core->batchEvaluate(m_batchBaseDir, flags, core, limits,
 										m_batchProblems, m_batchResults, compileOut, true); // 每题校准
 		appendOutput(compileOut);
@@ -1197,6 +1355,15 @@ class MicaWindow : public QMainWindow
 			appendOutput("\n==================== 批量评测结束 ====================\n\n");
 		m_batchRunBtn->setEnabled(true);
 		m_hasResults = true;
+		// 更新进度标签
+		if (m_batchResultsDialog)
+		{
+			int done = 0;
+			for (const auto &cr : m_batchResults)
+				for (const auto &pr : cr.problems)
+					done += (int)pr.cases.size();
+			m_batchResultsDialog->setProgress(done, totalCases);
+		}
 	}
 
 	void appendOutput(const QString &text)

@@ -50,6 +50,91 @@ namespace JudgeVerdict
 	}
 } // namespace JudgeVerdict
 
+namespace {
+
+// 从测试点文件基名中解析 *N (倍数) 和 @N (权重) 后缀
+// 例如 "aplusb-1*3" → {multiplier=3, weight=0}
+//         "aplusb-3@25" → {multiplier=1, weight=25}
+//         无后缀 → {multiplier=1, weight=0}
+struct StemMeta
+{
+	int multiplier = 1;
+	int weight = 0;
+};
+
+StemMeta parseStemMeta(const QString &stem)
+{
+	StemMeta m;
+	int n = stem.size();
+	for (int i = n - 1; i >= 0; --i)
+	{
+		if (stem[i] == '*' || stem[i] == '@')
+		{
+			QString numStr;
+			for (int j = i + 1; j < n && stem[j].isDigit(); ++j)
+				numStr += stem[j];
+			if (!numStr.isEmpty())
+			{
+				int v = numStr.toInt();
+				if (v > 0)
+				{
+					if (stem[i] == '*')
+						m.multiplier = v;
+					else
+						m.weight = v;
+					break;
+				}
+			}
+		}
+		else if (!stem[i].isDigit() && !stem[i].isLetter() && stem[i] != '-' && stem[i] != '_' && stem[i] != '.')
+		{
+			break;
+		}
+	}
+	return m;
+}
+
+// 计算批量评测中每题的分数 (百分制)
+void computeProblemScore(BatchProblemResult &pr)
+{
+	if (pr.cases.isEmpty())
+	{
+		pr.totalWeightedScore = 0;
+		pr.rawScoreSum = 0;
+		pr.score = 0;
+		pr.scoreError = false;
+		return;
+	}
+	int totalWeighted = 0;
+	int rawSum = 0;
+	for (const TestCaseResult &r : pr.cases)
+	{
+		int w = r.weight > 0 ? r.weight : r.multiplier;
+		totalWeighted += w;
+		if (r.verdict == JudgeVerdict::AC)
+			rawSum += w;
+	}
+	pr.totalWeightedScore = totalWeighted;
+	pr.rawScoreSum = rawSum;
+	if (totalWeighted > 100)
+	{
+		pr.scoreError = true;
+		pr.score = 0;
+	}
+	else if (totalWeighted == 0)
+	{
+		pr.scoreError = true;
+		pr.score = 0;
+	}
+	else
+	{
+		pr.scoreError = false;
+		pr.score = qRound((double)rawSum * 100.0 / (double)totalWeighted);
+	}
+}
+
+} // namespace
+
 // ==================== 表格自适应宽度工具 ====================
 namespace
 {
@@ -625,6 +710,11 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 				compileOut += QString("  %1: 无测试数据\n").arg(cr.name);
 				continue;
 			}
+			// 解析各测试点文件名中的 *N / @N 元数据
+			QVector<StemMeta> caseMeta;
+			caseMeta.reserve(testIns.size());
+			for (int ti = 0; ti < testIns.size(); ++ti)
+				caseMeta.append(parseStemMeta(QFileInfo(testIns[ti]).completeBaseName()));
 
 			if (!wrapperTried)
 			{
@@ -646,6 +736,8 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 				r.index = ti + 1;
 				r.inputFile = QFileInfo(testIns[ti]).fileName();
 				r.ansFile = testOuts[ti].isEmpty() ? QStringLiteral("(缺)") : QFileInfo(testOuts[ti]).fileName();
+				r.multiplier = caseMeta[ti].multiplier;
+				r.weight = caseMeta[ti].weight;
 
 				// 放置本组输入/答案到工作目录
 				QFile::remove(m_testDir + prob.name + ".in");
@@ -710,7 +802,11 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 			}
 			pr.totalCount = pr.cases.size();
 			pr.verdict = (pr.acCount == pr.totalCount && pr.totalCount > 0) ? JudgeVerdict::AC : firstNonAc;
-			compileOut += QString("  %1: %2  得分 %3/%4\n").arg(cr.name, JudgeVerdict::toString(pr.verdict)).arg(pr.acCount).arg(pr.totalCount);
+			computeProblemScore(pr);
+			if (pr.scoreError)
+				compileOut += QString("  %1: %2  [测试点编制错误]\n").arg(cr.name, JudgeVerdict::toString(pr.verdict));
+			else
+				compileOut += QString("  %1: %2  得分 %3\n").arg(cr.name, JudgeVerdict::toString(pr.verdict)).arg(pr.score);
 		}
 		results = contestants;
 

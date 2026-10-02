@@ -44,6 +44,9 @@ struct TestCaseResult
 	int verdict = JudgeVerdict::OK; // JudgeVerdict
 	QString expectedOutput;			// 正解输出 (规范化后, 供评测详情差异比较)
 	QString actualOutput;			// 实际输出 (规范化后)
+	int multiplier = 1;				// 测试点倍数 (从文件名 *N 解析, 默认 1)
+	int weight = 0;					// 测试点权重 (从文件名 @N 解析, 0=未指定, 自动等分)
+	int score = 0;					// 该测试点得分 (评测后计算)
 
 	// ---- 窗口/进程标识 (P2 口径修正新增; 供 ETW 按 PID+QPC 窗口切片) ----
 	quint32 pid = 0;		// 被测程序 PID (wrapper 回报, 失败为 0)
@@ -75,6 +78,10 @@ struct BatchProblemResult
 	int verdict = JudgeVerdict::OK;	 // 该题总体判定 (全 AC 为 AC, 否则取首个非 AC 判词)
 	int acCount = 0;				 // AC 的测试点数
 	int totalCount = 0;				 // 测试点总数
+	int totalWeightedScore = 0;		// 原始加权总分 (weight 累加, 未配置时为 totalCount)
+	int rawScoreSum = 0;				// 原始得分和 (AC 计数或 weighted AC 数)
+	int score = 0;					 // 最终百分制得分 (0..100)
+	bool scoreError = false;			 // 权重配置错误 (总和 > 100)
 	QVector<TestCaseResult> cases;	 // 各测试点详细结果 (供"评测详情"逐行展示)
 };
 
