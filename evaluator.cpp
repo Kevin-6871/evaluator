@@ -586,7 +586,7 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 				continue;
 			}
 
-			// 准备测试样例: 优先取选手目录下 test/, 回退主目录下 test/
+			// 准备测试样例: 统一从主目录下 test/ 读取
 			// 命名规范 <题目名>-N.in / <题目名>_N.in, 配对同名 .out
 			QStringList testIns, testOuts;
 			auto gatherSamples = [&](const QString &testDir)
@@ -618,9 +618,7 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 					testOuts << (QFileInfo::exists(td.absoluteFilePath(outCand)) ? td.absoluteFilePath(outCand) : QString());
 				}
 			};
-			gatherSamples(cr.dirPath + "/test");
-			if (testIns.isEmpty())
-				gatherSamples(baseDir + "/test");
+			gatherSamples(baseDir + "/test");
 			if (testIns.isEmpty())
 			{
 				pr.verdict = JudgeVerdict::OK;
