@@ -684,6 +684,7 @@ class MicaWindow : public QMainWindow
 		QHBoxLayout *pathLayout = new QHBoxLayout();
 		pathLayout->setSpacing(4);
 		QLabel *srcLabel = new QLabel("源文件:", this);
+		m_srcLabel = srcLabel;
 		pathLayout->addWidget(srcLabel);
 		m_filePathEdit = new CustomLineEdit(this);
 		m_filePathEdit->setPlaceholderText("请选择 .cpp 源文件");
@@ -905,6 +906,11 @@ class MicaWindow : public QMainWindow
 		m_modeMenu = new QMenu(this);
 		m_modeMenu->addAction("普通", this, [this]() { setMode(false); });
 		m_modeMenu->addAction("批量", this, [this]() { setMode(true); });
+		m_modeNormal = m_modeMenu->actions().at(0);
+		m_modeBatch  = m_modeMenu->actions().at(1);
+		m_modeNormal->setCheckable(true);
+		m_modeBatch->setCheckable(true);
+		updateModeCheckmarks();
 		m_modeBtn->setMenu(m_modeMenu);
 		buttonRow->addWidget(m_modeBtn);
 		buttonRow->addWidget(m_calibBtn);
@@ -952,6 +958,7 @@ class MicaWindow : public QMainWindow
 	CustomLineEdit *m_flagsEdit;
 	CustomLineEdit *m_coreEdit;
 	QPushButton *m_runBtn;
+	QLabel *m_srcLabel = nullptr;
 	CustomLineEdit *m_ojLimitEdit;
 	CustomLineEdit *m_memLimitEdit;
 	CustomLineEdit *m_refFactorEdit;
@@ -973,6 +980,8 @@ class MicaWindow : public QMainWindow
 
 	bool m_batchMode = false;
 	QString m_batchBaseDir;
+	QAction *m_modeNormal = nullptr; // 菜单 "普通" 选项 (带 √)
+	QAction *m_modeBatch  = nullptr; // 菜单 "批量" 选项 (带 √)
 	QVector<BatchEvalProblem> m_batchProblems;
 	QVector<BatchContestantResult> m_batchResults;
 	QToolButton *m_modeBtn = nullptr;
@@ -1079,18 +1088,45 @@ class MicaWindow : public QMainWindow
 		dlg->show();
 	}
 
+	// 更新模式菜单的 √ 勾选标记
+	void updateModeCheckmarks()
+	{
+		if (m_modeNormal)
+			m_modeNormal->setChecked(!m_batchMode);
+		if (m_modeBatch)
+			m_modeBatch->setChecked(m_batchMode);
+	}
+
 	void setMode(bool batch)
 	{
 		m_batchMode = batch;
-		m_runBtn->setVisible(!batch);
-		m_filePathEdit->setVisible(!batch);
-		m_browseBtn->setVisible(!batch);
-		m_batchFolderContainer->setVisible(batch);
+		// 切换按钮文本与 tooltip
 		if (batch)
 		{
-			m_batchRunBtn->setEnabled(!m_batchBaseDir.isEmpty());
-			appendOutput("\n[批量模式已启用]\n");
+			m_runBtn->setText("批量评测");
+			m_runBtn->setToolTip("对选手目录下所有子文件夹进行批量评测.\n"
+								 "先选择选手主目录，再点击「批量评测」.");
+			m_runBtn->setEnabled(!m_batchBaseDir.isEmpty());
+			m_srcLabel->setVisible(false);
+			m_filePathEdit->setVisible(false);
+			m_browseBtn->setVisible(false);
+			m_batchFolderContainer->setVisible(batch);
+			appendOutput("\n[批量模式]\n");
 		}
+		else
+		{
+			m_runBtn->setText("开始评测");
+			m_runBtn->setToolTip("编译并运行当前 C++ 源文件,自动探测同目录下与源文件同名的测试组\n"
+								 "(aaa-N.in / aaa-N.out 或 aaa_N.in / aaa_N.out, N=1..100),\n"
+								 "逐个评测并输出汇总表格与综合评价.");
+			m_runBtn->setEnabled(!m_currentSource.isEmpty());
+			m_srcLabel->setVisible(true);
+			m_filePathEdit->setVisible(true);
+			m_browseBtn->setVisible(true);
+			m_batchFolderContainer->setVisible(batch);
+			appendOutput("\n[普通模式]\n");
+		}
+		updateModeCheckmarks();
 	}
 
 	void runBatchEval()
