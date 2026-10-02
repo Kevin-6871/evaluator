@@ -523,21 +523,26 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 	QStringList dirEntries = base.entryList(QStringList() << "*", QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
 	std::sort(dirEntries.begin(), dirEntries.end());
 
-	compileOut += QString("批量评测开始，选手数: %1，题目数: %2\n\n").arg(dirEntries.size()).arg(problems.size());
-
-	// 初始化每位选手的结果容器
+	// 初始化每位选手的结果容器 (每个选手持有与题目列表同序的题目结果)
 	QVector<BatchContestantResult> contestants;
 	contestants.reserve(dirEntries.size());
 	for (const QString &dirName : dirEntries)
 	{
+		if (dirName.compare("test", Qt::CaseInsensitive) == 0)
+			continue; // 共享测试样例目录, 不作为选手
 		BatchContestantResult cr;
 		cr.dirPath = baseDir + "/" + dirName;
 		cr.name = dirName;
 		cr.found = QFileInfo(cr.dirPath).isDir();
+		cr.problems.resize(problems.size());
+		for (int i = 0; i < problems.size(); ++i)
+			cr.problems[i].problemName = problems[i].name;
 		contestants.append(cr);
 	}
 
-	// 本地时限换算 (不变)
+	compileOut += QString("批量评测开始，选手数: %1，题目数: %2\n\n").arg(contestants.size()).arg(problems.size());
+
+	// 本地时限换算
 	double speedFactor = myd::OJTimer::getInstance().getSpeedFactor();
 	if (speedFactor <= 0.0)
 		speedFactor = 1.0;
@@ -545,27 +550,28 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 	const double wallLimitMs = (localCpuLimitMs <= 0.0) ? 0.0 : (localCpuLimitMs * (limits.tleHardScale > 0.0 ? limits.tleHardScale : 1.0));
 	const size_t memHardBytes = (limits.memLimitMB > 0) ? (size_t)((double)limits.memLimitMB * 1024.0 * 1024.0 * (limits.memHardScale > 0.0 ? limits.memHardScale : 1.0)) : 0;
 
-	// 按题目顺序依次评测，每完成一题校准一次
+	// 按题目顺序依次评测, 每完成一题校准一次
 	for (int pi = 0; pi < problems.size(); ++pi)
 	{
 		const BatchEvalProblem &prob = problems[pi];
 		compileOut += QString("\n---------- 题目 [%1] ----------\n").arg(prob.name);
 
+		// wrapper 对该题目只需编译一次 (同一 limits)
+		bool wrapperTried = false;
+		bool wrapperOk = false;
+
 		for (int ci = 0; ci < contestants.size(); ++ci)
 		{
 			BatchContestantResult &cr = contestants[ci];
+			BatchProblemResult &pr = cr.problems[pi];
 			if (!cr.found)
 				continue;
 
-			QString srcPath = cr.dirPath + "/" + prob.name + ".cpp";
+			const QString srcPath = cr.dirPath + "/" + prob.name + ".cpp";
 			if (!QFileInfo::exists(srcPath))
 			{
-				TestCaseResult miss;
-				miss.index = pi + 1;
-				miss.inputFile = QStringLiteral("(未找到)");
-				miss.ansFile = QStringLiteral("(未找到)");
-				miss.verdict = JudgeVerdict::OK;
-				cr.results.append(miss);
+				pr.srcFound = false;
+				pr.verdict = JudgeVerdict::OK;
 				compileOut += QString("  %1: 未找到源文件\n").arg(cr.name);
 				continue;
 			}
@@ -574,42 +580,64 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 			QString singleCompileOut;
 			if (!compile(srcPath, flags, singleCompileOut, prob.name))
 			{
-				TestCaseResult r;
-				r.index = pi + 1;
-				r.inputFile = prob.name + ".cpp";
-				r.ansFile = QStringLiteral("(缺)");
-				r.verdict = JudgeVerdict::CE;
-				cr.results.append(r);
+				pr.srcFound = true;
+				pr.verdict = JudgeVerdict::CE;
 				compileOut += QString("  %1: CE\n").arg(cr.name);
 				continue;
 			}
-			compileOut += singleCompileOut;
 
-			// 准备测试样例: 使用 BatchEvalProblem 中预置的 testInFiles/testOutFiles
-			const QStringList &testIns = prob.testInFiles;
-			const QStringList &testOuts = prob.testOutFiles;
+			// 准备测试样例: 优先取选手目录下 test/, 回退主目录下 test/
+			// 命名规范 <题目名>-N.in / <题目名>_N.in, 配对同名 .out
+			QStringList testIns, testOuts;
+			auto gatherSamples = [&](const QString &testDir)
+			{
+				QDir td(testDir);
+				if (!td.exists())
+					return;
+				const QStringList pats = {prob.name + "-*.in", prob.name + "_*.in"};
+				QStringList inFiles = td.entryList(pats, QDir::Files | QDir::NoDotAndDotDot, QDir::Name);
+				// 按编号 N 自然序排序 (避免 prob-10 排在 prob-2 前)
+				auto numOf = [](const QString &fileName)
+				{
+					const QString stem = QFileInfo(fileName).completeBaseName();
+					int pos = -1;
+					for (int i = stem.size() - 1; i >= 0; --i)
+					{
+						if (stem[i].isDigit())
+							continue;
+						pos = i;
+						break;
+					}
+					return stem.mid(pos + 1).toInt();
+				};
+				std::sort(inFiles.begin(), inFiles.end(), [&](const QString &a, const QString &b) { return numOf(a) < numOf(b); });
+				for (const QString &c : inFiles)
+				{
+					testIns << td.absoluteFilePath(c);
+					const QString outCand = QFileInfo(c).completeBaseName() + ".out";
+					testOuts << (QFileInfo::exists(td.absoluteFilePath(outCand)) ? td.absoluteFilePath(outCand) : QString());
+				}
+			};
+			gatherSamples(cr.dirPath + "/test");
+			if (testIns.isEmpty())
+				gatherSamples(baseDir + "/test");
 			if (testIns.isEmpty())
 			{
-				TestCaseResult r;
-				r.index = pi + 1;
-				r.inputFile = prob.name + "(无测试数据)";
-				r.ansFile = QStringLiteral("(缺)");
-				r.verdict = JudgeVerdict::OK;
-				cr.results.append(r);
+				pr.verdict = JudgeVerdict::OK;
+				compileOut += QString("  %1: 无测试数据\n").arg(cr.name);
 				continue;
 			}
 
-			// 编译 wrapper 一次（同一题目所有选手共享相同的 limits）
-			QString wrapperOut;
-			if (!ensureWrapper(core, localCpuLimitMs, wallLimitMs, memHardBytes, prob.name + ".exe", wrapperOut))
+			if (!wrapperTried)
 			{
+				wrapperTried = true;
+				QString wrapperOut;
+				wrapperOk = ensureWrapper(core, localCpuLimitMs, wallLimitMs, memHardBytes, prob.name + ".exe", wrapperOut);
+			}
+			if (!wrapperOk)
+			{
+				pr.verdict = JudgeVerdict::RUN_ERR;
 				compileOut += QString("  %1: wrapper 编译失败\n").arg(cr.name);
-				TestCaseResult r;
-				r.index = pi + 1;
-				r.inputFile = prob.name + ".cpp";
-				r.ansFile = QStringLiteral("(缺)");
-				r.verdict = JudgeVerdict::RUN_ERR;
-				cr.results.append(r);
 				continue;
 			}
 
@@ -629,7 +657,6 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 				if (!testOuts[ti].isEmpty())
 					QFile::copy(testOuts[ti], m_testDir + prob.name + ".ans");
 
-				// 运行被评测程序
 				QString runOut;
 				int v = JudgeVerdict::RUN_ERR;
 				bool ok = runPrepared(prob.name, limits.memLimitMB, r.cpuTimeMs, r.wallTimeMs, r.peakMemBytes, runOut, v);
@@ -671,8 +698,21 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 				{
 					r.verdict = v;
 				}
-				cr.results.append(r);
+				pr.cases.append(r);
 			}
+
+			// 统计该题得分与总体判定
+			int firstNonAc = JudgeVerdict::OK;
+			for (const TestCaseResult &r : pr.cases)
+			{
+				if (r.verdict == JudgeVerdict::AC)
+					pr.acCount++;
+				else if (firstNonAc == JudgeVerdict::OK)
+					firstNonAc = r.verdict;
+			}
+			pr.totalCount = pr.cases.size();
+			pr.verdict = (pr.acCount == pr.totalCount && pr.totalCount > 0) ? JudgeVerdict::AC : firstNonAc;
+			compileOut += QString("  %1: %2  得分 %3/%4\n").arg(cr.name, JudgeVerdict::toString(pr.verdict)).arg(pr.acCount).arg(pr.totalCount);
 		}
 		results = contestants;
 

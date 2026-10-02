@@ -61,20 +61,29 @@ struct JudgeLimits
 };
 
 // ==================== 批量评测数据结构 ====================
+// 待评测题目 (由 GUI 扫描各选手子目录汇总得到)
 struct BatchEvalProblem
 {
-	QString name;				 // 题目名称（文件夹名）
-	QString srcPath;			 // 选手源文件绝对路径（空 = 未找到）
-	QStringList testInFiles;	 // 测试样例输入文件路径列表
-	QStringList testOutFiles;	 // 测试样例输出文件路径列表
+	QString name; // 题目名称 (源文件基名)
+};
+
+// 单题评测结果 (按题目分组, 避免多测试点题目串位)
+struct BatchProblemResult
+{
+	QString problemName;			 // 题目名称
+	bool srcFound = true;			 // 选手目录中是否存在该题源文件 (false → 显示"未找到")
+	int verdict = JudgeVerdict::OK;	 // 该题总体判定 (全 AC 为 AC, 否则取首个非 AC 判词)
+	int acCount = 0;				 // AC 的测试点数
+	int totalCount = 0;				 // 测试点总数
+	QVector<TestCaseResult> cases;	 // 各测试点详细结果 (供"评测详情"逐行展示)
 };
 
 struct BatchContestantResult
 {
-	QString dirPath;				 // 选手子目录路径
-	QString name;					 // 选手名称（目录名）
-	bool found = true;				 // 目录是否存在
-	QVector<TestCaseResult> results; // 该选手所有题目的评测结果
+	QString dirPath;						 // 选手子目录路径
+	QString name;							 // 选手名称 (目录名)
+	bool found = true;						 // 目录是否存在
+	QVector<BatchProblemResult> problems;	 // 与传入题目列表同序
 };
 
 // ==================== 编译+运行+判题核心声明 ====================

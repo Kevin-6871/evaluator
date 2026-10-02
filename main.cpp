@@ -529,9 +529,8 @@ class CaseListDialog : public QDialog
 class BatchResultsDialog : public QDialog
 {
   public:
-	explicit BatchResultsDialog(const QString &title, const QVector<BatchContestantResult> &contestants,
-								const QVector<BatchEvalProblem> &problems, QWidget *parent = nullptr)
-		: QDialog(parent), m_contestants(contestants), m_problems(problems)
+	explicit BatchResultsDialog(const QString &title, const QVector<BatchContestantResult> &contestants, QWidget *parent = nullptr)
+		: QDialog(parent), m_contestants(contestants)
 	{
 		setWindowTitle(title);
 		setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint);
@@ -543,21 +542,24 @@ class BatchResultsDialog : public QDialog
 		v->setContentsMargins(8, 8, 8, 6);
 		v->setSpacing(4);
 
+		QLabel *hint = new QLabel(QStringLiteral("共 %1 位选手, 展开查看各题得分, 单击题目行查看测试点详情").arg(contestants.size()), this);
+		hint->setStyleSheet("color:#888;");
+		v->addWidget(hint);
+
 		m_tree = new QTreeWidget(this);
 		m_tree->header()->setVisible(false);
 		m_tree->setHeaderLabels({QStringLiteral("选手 / 题目")});
 		m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
 		m_tree->setSelectionMode(QAbstractItemView::NoSelection);
-		m_tree->setColumnWidth(0, 360);
+		m_tree->setColumnWidth(0, 420);
 
-		// 填充树
-		int problemCount = problems.size();
+		// 填充树: 选手 → 各题目
 		for (int ci = 0; ci < contestants.size(); ++ci)
 		{
 			const BatchContestantResult &cr = contestants[ci];
 			QTreeWidgetItem *contItem = new QTreeWidgetItem(m_tree);
 			contItem->setText(0, cr.name);
-			contItem->setData(0, Qt::UserRole, ci); // 存索引供点击时取结果
+			contItem->setData(0, Qt::UserRole, ci); // 存选手索引供点击时取结果
 			contItem->setFlags(contItem->flags() | Qt::ItemIsUserCheckable);
 			contItem->setCheckState(0, Qt::Checked);
 
@@ -569,33 +571,26 @@ class BatchResultsDialog : public QDialog
 				continue;
 			}
 
-			for (int pi = 0; pi < problemCount; ++pi)
+			for (int pi = 0; pi < cr.problems.size(); ++pi)
 			{
-				const BatchEvalProblem &prob = problems[pi];
-				// 在 cr.results 中查找该题的结果（按题目顺序存储）
-				int resultIdx = pi; // 每道题的结果依次追加
-				if (resultIdx >= cr.results.size())
-					continue;
-
-				const TestCaseResult &first = cr.results[resultIdx];
-				const bool allMiss = first.inputFile.contains("(未找到)");
-				QString displayText;
-				if (allMiss)
-					displayText = QString("  %1: 未找到").arg(prob.name);
-				else
-					displayText = QString("  %1: %2").arg(prob.name, JudgeVerdict::toString(first.verdict));
-
+				const BatchProblemResult &pr = cr.problems[pi];
 				QTreeWidgetItem *probItem = new QTreeWidgetItem(contItem);
-			probItem->setText(0, displayText);
-			probItem->setData(0, Qt::UserRole, pi); // 存题目序号
+				probItem->setData(0, Qt::UserRole, pi); // 存题目序号
 
-				if (allMiss)
-					probItem->setForeground(0, QColor(160, 160, 160));
-				else
+				if (!pr.srcFound)
 				{
-					QColor c = verdictColor(first.verdict);
-					probItem->setForeground(0, c);
+					probItem->setText(0, QStringLiteral("  %1: 未找到").arg(pr.problemName));
+					probItem->setForeground(0, QColor(160, 160, 160));
+					continue;
 				}
+
+				const double pct = pr.totalCount > 0 ? (double)pr.acCount / pr.totalCount * 100.0 : 0.0;
+				probItem->setText(0, QStringLiteral("  %1: %2    得分 %3/%4 (%5%)")
+										 .arg(pr.problemName, JudgeVerdict::toString(pr.verdict))
+										 .arg(pr.acCount)
+										 .arg(pr.totalCount)
+										 .arg(pct, 0, 'f', 1));
+				probItem->setForeground(0, verdictColor(pr.verdict));
 			}
 		}
 		m_tree->expandAll();
@@ -606,41 +601,26 @@ class BatchResultsDialog : public QDialog
 					Q_UNUSED(col);
 					if (!item || !item->parent())
 						return;
-					int ci = item->parent()->data(0, Qt::UserRole).toInt();
-					int pi = item->data(0, Qt::UserRole).toInt();
-					if (ci < 0 || ci >= m_contestants.size() || pi < 0 || pi >= m_problems.size())
+					const int ci = item->parent()->data(0, Qt::UserRole).toInt();
+					const int pi = item->data(0, Qt::UserRole).toInt();
+					if (ci < 0 || ci >= m_contestants.size())
 						return;
 					const BatchContestantResult &cr = m_contestants[ci];
-					if (!cr.found || cr.results.isEmpty())
+					if (!cr.found || pi < 0 || pi >= cr.problems.size())
 						return;
-					// 计算该题在 cr.results 中的起始偏移
-					int offset = 0;
-					for (int i = 0; i < pi; ++i)
-					{
-						if (i < cr.results.size())
-							offset += 1; // 每题至少一条记录（miss 或真实结果）
-					}
-					int idx = offset;
-					if (idx >= cr.results.size())
-						return;
-					const QString caseName = cr.name + QStringLiteral(" / ") + m_problems[pi].name;
-					QVector<TestCaseResult> results;
-					for (int j = idx; j < cr.results.size(); ++j)
-					{
-						const TestCaseResult &r = cr.results[j];
-						if (r.inputFile.contains("(未找到)"))
-							break;
-						results.append(r);
-					}
+					const BatchProblemResult &pr = cr.problems[pi];
+					QVector<TestCaseResult> results = pr.cases;
 					if (results.isEmpty())
 					{
+						// "未找到"/"无测试数据": 用占位行, 保持与普通模式一致的详情窗口
 						TestCaseResult miss;
 						miss.index = 1;
-						miss.inputFile = QStringLiteral("(未找到)");
-						miss.ansFile = QStringLiteral("(未找到)");
+						miss.inputFile = pr.srcFound ? QStringLiteral("(无测试数据)") : QStringLiteral("(未找到)");
+						miss.ansFile = miss.inputFile;
 						miss.verdict = JudgeVerdict::OK;
 						results.append(miss);
 					}
+					const QString caseName = cr.name + QStringLiteral(" / ") + pr.problemName;
 					CaseListDialog *dlg = new CaseListDialog(caseName, results, this);
 					dlg->show();
 				});
@@ -668,7 +648,6 @@ class BatchResultsDialog : public QDialog
 	}
 
 	QVector<BatchContestantResult> m_contestants;
-	QVector<BatchEvalProblem> m_problems;
 	QTreeWidget *m_tree;
 };
 
@@ -873,15 +852,46 @@ class MicaWindow : public QMainWindow
 		limitLayout->addWidget(m_refFactorEdit);
 		limitLayout->addStretch();
 
+		// 批量模式文件夹选择行 (默认隐藏, 位于顶部)
 		m_batchFolderContainer = new QWidget(this);
-		m_batchFolderContainer->setLayout(m_batchFolderRow);
+		m_batchFolderRow = new QHBoxLayout(m_batchFolderContainer);
+		m_batchFolderRow->setContentsMargins(0, 0, 0, 0);
+		m_batchFolderRow->setSpacing(4);
+		QLabel *batchDirLabel = new QLabel("选手目录:", m_batchFolderContainer);
+		batchDirLabel->setToolTip("选择包含多个选手子文件夹的主目录.\n"
+								  "子文件夹名即选手名称, 每个选手目录内为结构相同的题目文件集合.");
+		m_batchFolderEdit = new CustomLineEdit(m_batchFolderContainer);
+		m_batchFolderEdit->setPlaceholderText("请选择包含选手子文件夹的主目录");
+		m_batchFolderEdit->setReadOnly(true);
+		m_batchFolderEdit->setToolTip(batchDirLabel->toolTip());
+		m_batchBrowseBtn = new QPushButton("浏览", m_batchFolderContainer);
+		m_batchBrowseBtn->setToolTip("使用文件资源管理器选择选手目录.");
+		connect(m_batchBrowseBtn, &QPushButton::clicked, this,
+				[this]()
+				{
+					QString dir = QFileDialog::getExistingDirectory(this, "选择选手目录", "");
+					if (!dir.isEmpty())
+					{
+						m_batchFolderEdit->setText(dir);
+						m_batchBaseDir = dir;
+						m_batchRunBtn->setEnabled(true);
+					}
+				});
+		m_batchRunBtn = new QPushButton("批量评测", m_batchFolderContainer);
+		m_batchRunBtn->setToolTip("对选手目录下所有子文件夹进行批量评测.");
+		m_batchRunBtn->setEnabled(false);
+		connect(m_batchRunBtn, &QPushButton::clicked, this, [this]() { runBatchEval(); });
+		m_batchFolderRow->addWidget(batchDirLabel);
+		m_batchFolderRow->addWidget(m_batchFolderEdit, 1);
+		m_batchFolderRow->addWidget(m_batchBrowseBtn);
+		m_batchFolderRow->addWidget(m_batchRunBtn);
 		m_batchFolderContainer->setVisible(false);
 
+		cardLayout->addWidget(m_batchFolderContainer);
 		cardLayout->addLayout(pathLayout);
 		cardLayout->addLayout(paramLayout);
 		cardLayout->addLayout(limitLayout);
 		cardLayout->addWidget(m_outputEdit, 1);
-		cardLayout->addWidget(m_batchFolderContainer);
 
 		// 操作按钮聚拢右下角 (次要动作在左, 主动作在右)
 		QHBoxLayout *buttonRow = new QHBoxLayout();
@@ -1051,7 +1061,7 @@ class MicaWindow : public QMainWindow
 				QMessageBox::information(this, "评测详情", "尚无批量评测结果。请先点击「批量评测」后再查看详情。");
 				return;
 			}
-			BatchResultsDialog *dlg = new BatchResultsDialog("批量评测详情", m_batchResults, m_batchProblems, this);
+			BatchResultsDialog *dlg = new BatchResultsDialog("批量评测详情", m_batchResults, this);
 			dlg->show();
 			return;
 		}
@@ -1091,18 +1101,23 @@ class MicaWindow : public QMainWindow
 		appendOutput("==================== 批量评测开始 ====================\n");
 		appendOutput("选手目录:" + m_batchBaseDir + "\n");
 
-		// 扫描主目录下所有 .cpp 文件，提取题目名称（去重后排序）
+		// 从各选手子目录汇总题目名称 (去重后按字母/数字序), 排除 test 目录
 		m_batchProblems.clear();
 		{
 			QDir base(m_batchBaseDir);
-			QStringList cppFiles = base.entryList(QStringList() << "*.cpp", QDir::Files, QDir::Name);
+			QStringList contestantDirs = base.entryList(QStringList() << "*", QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
 			QSet<QString> seenNames;
-			for (const QString &f : cppFiles)
+			for (const QString &dirName : contestantDirs)
 			{
-				QString name = QFileInfo(f).baseName();
-				if (seenNames.contains(name))
-					continue;
-				seenNames.insert(name);
+				if (dirName.compare("test", Qt::CaseInsensitive) == 0)
+					continue; // 共享测试样例目录, 不作为选手
+				QDir sub(base.absoluteFilePath(dirName));
+				QStringList cppFiles = sub.entryList(QStringList() << "*.cpp", QDir::Files, QDir::Name);
+				for (const QString &f : cppFiles)
+					seenNames.insert(QFileInfo(f).baseName());
+			}
+			for (const QString &name : seenNames)
+			{
 				BatchEvalProblem p;
 				p.name = name;
 				m_batchProblems.append(p);
