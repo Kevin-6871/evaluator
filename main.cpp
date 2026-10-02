@@ -888,6 +888,15 @@ class MicaWindow : public QMainWindow
 		buttonRow->setSpacing(8);
 		buttonRow->addStretch();
 		buttonRow->addWidget(m_detailBtn);
+		m_modeBtn = new QToolButton(this);
+		m_modeBtn->setText("评测模式");
+		m_modeBtn->setPopupMode(QToolButton::MenuButtonPopup);
+		m_modeBtn->setToolTip("切换评测模式: 普通 / 批量");
+		m_modeMenu = new QMenu(this);
+		m_modeMenu->addAction("普通", this, [this]() { setMode(false); });
+		m_modeMenu->addAction("批量", this, [this]() { setMode(true); });
+		m_modeBtn->setMenu(m_modeMenu);
+		buttonRow->addWidget(m_modeBtn);
 		buttonRow->addWidget(m_calibBtn);
 		buttonRow->addWidget(m_settingsBtn);
 		buttonRow->addWidget(m_runBtn);
