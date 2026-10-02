@@ -596,7 +596,8 @@ return 0;
 // ==================== 批量评测 ====================
 bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, int core, const JudgeLimits &limits,
 								  const QVector<BatchEvalProblem> &problems, QVector<BatchContestantResult> &results,
-								  QString &compileOut, bool calibrationNeeded, bool *conflictDetected)
+								  QString &compileOut, bool calibrationNeeded, bool *conflictDetected,
+								  ProgressCallback progressCallback)
 {
 	results.clear();
 	compileOut.clear();
@@ -833,8 +834,17 @@ bool EvaluatorCore::batchEvaluate(const QString &baseDir, const QString &flags, 
 			(void)myd::OJTimer::getInstance().doCalibrate(core, 3.0);
 			compileOut += QString("  [校准完成]\n");
 		}
-	}
 
+		// 进度回调: 统计已完成测试点并通知主线程
+		{
+			int done = 0;
+			for (const auto &cr : contestants)
+				for (const auto &pr : cr.problems)
+					done += (int)pr.cases.size();
+			if (progressCallback)
+				progressCallback(pi + 1, problems.size(), done);
+		}
+	}
 	results = contestants;
 	compileOut += "\n==================== 批量评测结束 ====================\n";
 	return true;

@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QVector>
 #include <QTemporaryDir>
+#include <functional>
 #include <cstddef>
 
 // ==================== 判题结论定义 ====================
@@ -132,9 +133,12 @@ class EvaluatorCore
 	// results:         输出：每位选手的评测结果（按选手目录名排序）
 	// compileOut:      输出：综合编译/流程文本
 	// calibrationNeeded: 若为 true，每评完一题后重新校准
+	// progressCallback: 可选，每评完一题后回调 (problemIdx, totalProblems, completedCases)
+	using ProgressCallback = std::function<void(int, int, int)>;
 	bool batchEvaluate(const QString &baseDir, const QString &flags, int core, const JudgeLimits &limits,
 					   const QVector<BatchEvalProblem> &problems, QVector<BatchContestantResult> &results,
-					   QString &compileOut, bool calibrationNeeded, bool *conflictDetected = nullptr);
+					   QString &compileOut, bool calibrationNeeded, bool *conflictDetected = nullptr,
+					   ProgressCallback progressCallback = nullptr);
 	// 探测 <base>-N.in / <base>_N.in 与 <base>-N.out / <base>_N.out (N=1..100)。
 	// inputFiles/ansFiles 依次存放每组输入/答案的绝对路径; 若某组只有输入没有答案,
 	// 对应 ansFiles 为空字符串。返回找到的组数。

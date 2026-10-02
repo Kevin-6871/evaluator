@@ -865,12 +865,18 @@ class BatchEvalWorker : public QObject
 	void run()
 	{
 		bool ok = m_core->batchEvaluate(m_baseDir, m_flags, m_coreId, m_limits,
-										m_problems, m_results, m_output, m_calibrationNeeded, &m_conflictDetected);
+										m_problems, m_results, m_output, m_calibrationNeeded,
+										&m_conflictDetected,
+										[this](int problemIdx, int totalProblems, int completedCases)
+										{
+											emit progress(problemIdx, totalProblems, completedCases);
+										});
 		emit finished(ok, m_conflictDetected, m_output, m_results);
 	}
 
   signals:
 	void finished(bool ok, bool conflictDetected, const QString &output, const QVector<BatchContestantResult> &results);
+	void progress(int problemIdx, int totalProblems, int completedCases);
 
   private:
 	EvaluatorCore *m_core;
@@ -1141,6 +1147,11 @@ class MicaWindow : public QMainWindow
 		m_modeBatch->setCheckable(true);
 		updateModeCheckmarks();
 		m_modeBtn->setMenu(m_modeMenu);
+		// 统一按钮高度
+		int btnH = m_runBtn->height();
+		m_modeBtn->setFixedHeight(btnH);
+		m_calibBtn->setFixedHeight(btnH);
+		m_settingsBtn->setFixedHeight(btnH);
 		buttonRow->addWidget(m_modeBtn);
 		buttonRow->addWidget(m_calibBtn);
 		buttonRow->addWidget(m_settingsBtn);
@@ -1328,7 +1339,8 @@ class MicaWindow : public QMainWindow
 	{
 		if (m_batchMode)
 		{
-			if (m_batchResults.isEmpty())
+			// 允许在批量评测进行中查看当前结果
+			if (m_batchResults.isEmpty() && !m_batchThread)
 			{
 				QMessageBox::information(this, "评测详情", "尚无批量评测结果。请先点击「批量评测」后再查看详情。");
 				return;
@@ -1482,11 +1494,26 @@ class MicaWindow : public QMainWindow
 		connect(m_batchThread, &QThread::finished, m_batchWorker, &QObject::deleteLater);
 		connect(m_batchThread, &QThread::started, m_batchWorker, &BatchEvalWorker::run);
 		connect(m_batchWorker, &BatchEvalWorker::finished, this, &MicaWindow::onBatchEvalFinished);
+		connect(m_batchWorker, &BatchEvalWorker::progress, this, &MicaWindow::onBatchEvalProgress);
 		m_batchThread->start();
+	}
+
+	void onBatchEvalProgress(int problemIdx, int totalProblems, int completedCases)
+	{
+		QString progressText = QString("评测中: 题目 %1/%2, 已完成 %3 测试点")
+								   .arg(problemIdx)
+								   .arg(totalProblems)
+								   .arg(completedCases);
+		appendOutput("\r" + progressText + "   "); // \r 覆盖上一行进度
+		// 同步到已有详情弹窗
+		if (m_batchResultsDialog)
+			m_batchResultsDialog->setProgress(completedCases, totalProblems * 10);
 	}
 
 	void onBatchEvalFinished(bool ok, bool conflictDetected, const QString &output, const QVector<BatchContestantResult> &results)
 	{
+		// 清除进度行
+		appendOutput("\r                                                                    \r");
 		appendOutput(output);
 		if (conflictDetected)
 		{
