@@ -383,6 +383,14 @@ static QString verdictCssClass(int verdict) {
 	}
 }
 
+// 该题是否在用例名中显式规定得分 (*倍率>1 或 @权重>0); 否则不显示"得分"
+static bool hasExplicitScore(const BatchProblemResult &pr) {
+	for (const TestCaseResult &c : pr.cases)
+		if (c.weight > 0 || c.multiplier > 1)
+			return true;
+	return false;
+}
+
 // 题目级摘要文本 (与详情树 refresh() 的展示逻辑保持一致)
 static QString problemSummaryCell(const BatchProblemResult &pr) {
 	bool isWJ = (pr.verdict == JudgeVerdict::OK && pr.totalCount == 0 && !pr.scoreError);
@@ -390,7 +398,8 @@ static QString problemSummaryCell(const BatchProblemResult &pr) {
 	if (isWJ) return "WJ";
 	if (pr.scoreError) return "测试点编制错误";
 	if (pr.verdict == JudgeVerdict::CE) return "CE";
-	return JudgeVerdict::toString(pr.verdict) + " · " + QString::number(pr.score);
+	// 未在用例名规定得分时不显示"· 分值"
+	return JudgeVerdict::toString(pr.verdict) + (hasExplicitScore(pr) ? " · " + QString::number(pr.score) : QString());
 }
 
 // 生成自包含 HTML 报告 (浅色调、可打印、浏览器直接打开)
@@ -453,24 +462,29 @@ static QString buildHtmlReport(const QString &title, const QVector<BatchContesta
 		out += QString("<h2>选手: %1</h2>\n").arg(htmlEscape(cr.name));
 		if (!cr.found) { out += "<p class=\"dim\">目录不存在</p>\n"; continue; }
 		for (const BatchProblemResult &pr : cr.problems) {
+			const bool showScore = hasExplicitScore(pr); // 未在用例名规定得分时不显示"得分"列
+			const int cols = showScore ? 8 : 7;
 			if (pr.cases.isEmpty()) {
 				out += "<table>\n"
-					   + QString("<tr class=\"probline\"><td colspan=\"8\">%1 — <span class=\"%2\">%3</span></td></tr>\n")
-							.arg(htmlEscape(pr.problemName), pr.srcFound ? verdictCssClass(pr.verdict) : "dim", htmlEscape(problemSummaryCell(pr)))
+					   + QString("<tr class=\"probline\"><td colspan=\"%1\">%2 — <span class=\"%3\">%4</span></td></tr>\n")
+							.arg(cols).arg(htmlEscape(pr.problemName)).arg(pr.srcFound ? verdictCssClass(pr.verdict) : "dim").arg(htmlEscape(problemSummaryCell(pr)))
 					   + "</table>\n";
 				continue;
 			}
 			out += "<table>\n";
-			out += QString("<tr class=\"probline\"><td colspan=\"8\">%1 — <span class=\"%2\">%3</span> (%4/%5 通过)</td></tr>\n")
-						.arg(htmlEscape(pr.problemName), verdictCssClass(pr.verdict), htmlEscape(problemSummaryCell(pr)), QString::number(pr.acCount), QString::number(pr.totalCount));
-			out += "<tr><th>测试点</th><th>输入文件</th><th>CPU(ms)</th><th>OJ(ms)</th><th>墙钟(ms)</th><th>内存(MB)</th><th>状态</th><th>得分</th></tr>\n";
+			out += QString("<tr class=\"probline\"><td colspan=\"%1\">%2 — <span class=\"%3\">%4</span> (%5/%6 通过)</td></tr>\n")
+						.arg(cols).arg(htmlEscape(pr.problemName)).arg(verdictCssClass(pr.verdict)).arg(htmlEscape(problemSummaryCell(pr)))
+						.arg(QString::number(pr.acCount)).arg(QString::number(pr.totalCount));
+			out += QString("<tr><th>测试点</th><th>输入文件</th><th>CPU(ms)</th><th>OJ(ms)</th><th>墙钟(ms)</th><th>内存(MB)</th><th>状态</th>%1</tr>\n")
+						.arg(showScore ? "<th>得分</th>" : QString());
 			for (const TestCaseResult &tc : pr.cases) {
 				const QString vcls = verdictCssClass(tc.verdict);
-				out += QString("<tr><td>%1</td><td>%2</td><td class=\"num\">%3</td><td class=\"num\">%4</td><td class=\"num\">%5</td><td class=\"num\">%6</td><td class=\"%7\">%8</td><td class=\"num\">%9</td></tr>\n")
+				out += QString("<tr><td>%1</td><td>%2</td><td class=\"num\">%3</td><td class=\"num\">%4</td><td class=\"num\">%5</td><td class=\"num\">%6</td><td class=\"%7\">%8</td>%9</tr>\n")
 							.arg(QString::number(tc.index), htmlEscape(tc.inputFile),
 							 QString::number(tc.cpuTimeMs, 'f', 1), QString::number(tc.ojTimeMs, 'f', 1),
 							 QString::number(tc.wallTimeMs, 'f', 1), QString::number(tc.peakMemBytes / 1048576.0, 'f', 1),
-							 vcls, verdictLabel(tc.verdict), tc.score > 0 ? QString::number(tc.score) : QString());
+							 vcls, verdictLabel(tc.verdict),
+							 showScore ? QString("<td class=\"num\">%1</td>").arg(tc.score > 0 ? QString::number(tc.score) : QString()) : QString());
 			}
 			out += "</table>\n";
 		}
@@ -561,7 +575,12 @@ class BatchResultsDialog : public MicaDialog {
 				else if (isWJ) { probText += ": WJ"; probItem->setText(5, "WJ"); }
 				else if (pr.scoreError) { probText += ": " + JudgeVerdict::toString(pr.verdict) + " [测试点编制错误]"; probItem->setText(5, JudgeVerdict::toString(pr.verdict)); }
 				else if (pr.verdict == JudgeVerdict::CE) { probText += ": CE"; probItem->setText(5, "CE"); }
-				else { probText += QString(" (%1)").arg(pr.score); probItem->setText(5, JudgeVerdict::toString(pr.verdict)); probItem->setText(6, QString::number(pr.score)); }
+				else {
+					const bool showScore = hasExplicitScore(pr); // 未在用例名规定得分时不显示得分
+					if (showScore) probText += QString(" (%1)").arg(pr.score);
+					probItem->setText(5, JudgeVerdict::toString(pr.verdict));
+					probItem->setText(6, showScore ? QString::number(pr.score) : "");
+				}
 				probItem->setText(0, probText);
 				
 				QColor sc = isWJ || !pr.srcFound ? (isDark ? QColor(150,150,150) : QColor(140, 140, 140)) : verdictColor(pr.verdict, isDark);
@@ -589,7 +608,8 @@ class BatchResultsDialog : public MicaDialog {
 					caseItem->setText(3, QString("%1").arg(r.wallTimeMs, 0, 'f', 1));
 					caseItem->setText(4, QString("%1").arg(r.peakMemBytes / 1048576.0, 0, 'f', 1));
 					caseItem->setText(5, verdictLabel(r.verdict));
-					caseItem->setText(6, r.score > 0 ? QString::number(r.score) : "");
+					// 未在用例名规定得分时不显示逐点得分
+					caseItem->setText(6, hasExplicitScore(pr) ? (r.score > 0 ? QString::number(r.score) : "") : "");
 					QColor cSc = verdictColor(r.verdict, isDark);
 					caseItem->setForeground(5, cSc); caseItem->setForeground(6, cSc);
 					
@@ -600,6 +620,12 @@ class BatchResultsDialog : public MicaDialog {
 				}
 			}
 		}
+		// 无任何题目在用例名规定得分时, 整列隐藏"得分"
+		bool anyExplicit = false;
+		for (const BatchContestantResult &cr : contestants)
+			for (const BatchProblemResult &pr : cr.problems)
+				if (hasExplicitScore(pr)) { anyExplicit = true; break; }
+		if (anyExplicit) m_tree->showColumn(6); else m_tree->hideColumn(6);
 		updateProgressLabel();
 	}
 

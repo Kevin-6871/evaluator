@@ -58,6 +58,37 @@ StemMeta parseStemMeta(const QString &stem)
 	m.hasConflict = hasStar && hasAt; return m;
 }
 
+// 测试点自然序索引: 取最后一个 -/_ 之后的数字段 (忽略尾部 *N/@N 分值标记),
+// 无数字段返回 -1。保证 1, 2, ..., 100 的顺序 (字典序下 10 会排在 2 前)
+static long long naturalIndex(const QString &baseName)
+{
+	int sep = -1;
+	for (int i = baseName.size() - 1; i >= 0; --i)
+	{
+		if (baseName[i] == QLatin1Char('-') || baseName[i] == QLatin1Char('_'))
+		{
+			sep = i;
+			break;
+		}
+	}
+	QString rest = (sep >= 0) ? baseName.mid(sep + 1) : baseName;
+	// 去掉尾部 *N / @N 分值标记 (它们不是测试点编号的一部分)
+	int end = rest.size();
+	for (int i = rest.size() - 1; i >= 0; --i)
+	{
+		const QChar ch = rest[i];
+		if (ch.isDigit())
+			continue;
+		if (ch == QLatin1Char('*') || ch == QLatin1Char('@'))
+			end = i;
+		break;
+	}
+	rest = rest.left(end);
+	if (rest.isEmpty() || !rest.at(0).isDigit())
+		return -1;
+	return rest.toLongLong();
+}
+
 void computeProblemScore(BatchProblemResult &pr)
 {
 	if (pr.cases.isEmpty()) { pr.totalWeightedScore = 0; pr.rawScoreSum = 0; pr.score = 0; pr.scoreError = false; return; }
@@ -329,7 +360,18 @@ void EvaluatorCore::runContestantProblem(const QString &baseDir, const QString &
         pr.verdict = JudgeVerdict::OK; compileOut += QString("  无测试样例\n");
         completedTasks++; emit problemFinished(crName, prob.name); emit progressTick(completedTasks, totalTasks); return;
     }
-    std::sort(testIns.begin(), testIns.end()); std::sort(testOuts.begin(), testOuts.end());
+    // 自然序: 按测试点数字编号排序 (字典序会让 10 排在 2 前, 测试点序号即会错位)
+    const auto naturalCmp = [](const QString &pathA, const QString &pathB) {
+        const QString baseA = QFileInfo(pathA).completeBaseName();
+        const QString baseB = QFileInfo(pathB).completeBaseName();
+        const long long ia = naturalIndex(baseA);
+        const long long ib = naturalIndex(baseB);
+        if (ia >= 0 && ib >= 0 && ia != ib)
+            return ia < ib;
+        return baseA < baseB;
+    };
+    std::sort(testIns.begin(), testIns.end(), naturalCmp);
+    std::sort(testOuts.begin(), testOuts.end(), naturalCmp);
 
     QVector<StemMeta> caseMeta; caseMeta.reserve(testIns.size());
     for (int ti2 = 0; ti2 < testIns.size(); ++ti2) caseMeta.append(parseStemMeta(QFileInfo(testIns[ti2]).completeBaseName()));
