@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <psapi.h>
 #include <immintrin.h>
+#include <algorithm>
 #include <cstdlib>
 #include <cmath>
 #include <thread>
@@ -180,8 +181,9 @@ namespace myd
 		return instance;
 	}
 
-	// 单线程用户态 CPU 时间 (ms)。与判题链路 GetProcessTimes 的用户态口径一致，
-	// 且校准与计分都使用"该线程真正在核心上执行"的时间，杜绝 QPC 墙钟单位错配。
+	// 单线程用户态 CPU 时间 (ms)。★ 节拍口径 (GetThreadTimes 按系统时钟 ~15.6ms 节拍更新):
+	// 短区间差值会被量化到 15.625ms 整数倍, 区间短于节拍时差值为 0, 同一 (迭代数, 量化值)
+	// 组合跨次校准反复出现 —— 即"参数为 0 / 参数重复"两大症状的根源。仅作为 QPC 不可用时的兜底。
 	static double threadUserCPUMs()
 	{
 		FILETIME c, e, k, u;
@@ -192,26 +194,49 @@ namespace myd
 		return ul.QuadPart / 10000.0;
 	}
 
-	double OJTimer::runDomainCPUMs(int d, uint64_t iters)
+	// Windows 线程优先级 HIGH 规范值 = 2 (部分工具链头文件缺失该常量, 直接按规范值定义)
+	static const DWORD kThreadPriorityHigh = 2;
+
+	// 运行 4 域内核之一 (各测量口径共用, 保证任何口径下执行的机器指令序列完全一致)
+	static void runKernel(int d, uint64_t iters)
 	{
-		const double t0 = threadUserCPUMs();
 		switch (static_cast<OJDomain>(d))
 		{
 			case OJDomain::IntALU:
-				runIntALU(iters);
+				OJTimer::runIntALU(iters);
 				break;
 			case OJDomain::FloatMath:
-				runFloatMath(iters);
+				OJTimer::runFloatMath(iters);
 				break;
 			case OJDomain::MemOps:
-				runMemOps(iters);
+				OJTimer::runMemOps(iters);
 				break;
 			case OJDomain::Branch:
-				runBranch(iters);
+				OJTimer::runBranch(iters);
 				break;
 		}
+	}
+
+	double OJTimer::runDomainCPUMs(int d, uint64_t iters)
+	{
+		const double t0 = threadUserCPUMs();
+		runKernel(d, iters);
 		const double t1 = threadUserCPUMs();
 		return t1 - t0;
+	}
+
+	// 高分辨率域测量 (QPC 口径, ms)。校准核为单线程、绑核、无阻塞的紧循环,
+	// 其间 "墙钟差 == 用户态 CPU 时间", 与判题的用户态口径一致; QPC 分辨率典型 ~ns,
+	// 不受时钟节拍量化, 从根上消除 0 值与重复值。失败 (QPC 不可用) 返回 -1。
+	static double runDomainQPCMs(int d, uint64_t iters)
+	{
+		LARGE_INTEGER f, t0, t1;
+		if (!QueryPerformanceFrequency(&f) || f.QuadPart <= 0)
+			return -1.0;
+		QueryPerformanceCounter(&t0);
+		runKernel(d, iters);
+		QueryPerformanceCounter(&t1);
+		return (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart;
 	}
 
 	OJTimerResult OJTimer::doCalibrate(int bindCore, double refFactor)
@@ -228,63 +253,145 @@ namespace myd
 		const double instPerIter[4] = {(double)kInstPerIter[static_cast<int>(OJDomain::IntALU)], (double)kInstPerIter[static_cast<int>(OJDomain::FloatMath)],
 									   (double)kInstPerIter[static_cast<int>(OJDomain::MemOps)], (double)kInstPerIter[static_cast<int>(OJDomain::Branch)]};
 
+		const double *const ipi = instPerIter;
+
 		LARGE_INTEGER wf, wt1, wt2;
 		QueryPerformanceFrequency(&wf);
 		QueryPerformanceCounter(&wt1);
+		res.highResTiming = (wf.QuadPart > 0); // 能否使用 QPC 高分辨率口径; 否则回落系统时钟节拍
 
+		// ★ 实测放到专用工作线程:
+		//   1) 绑核: 指定核优先, 未指定则绑核 0 (混合架构 CPU 的首个 P 核),
+		//      避免测量线程在 P/E 核间跳动使数值不可重复 (基线实测综合因子 ±45% 漂移的主因);
+		//   2) HIGH 优先级: QPC 口径统计的是墙钟周期, 被抢占的时间会计入, 高优先级下
+		//      实测循环基本不被抢占, "墙钟差 == 用户态 CPU 时间" 的等价性才成立;
+		//   3) 调用线程 (GUI) 不再被阻塞数秒。
+		const int measCore = (bindCore >= 0 && bindCore <= 63) ? bindCore : 0;
 		{
-			CoreBinder binder(bindCore);
+			std::thread meas([&res, measCore, ipi]() {
+				CoreBinder binder(measCore);
+				const DWORD oldPri = SetThreadPriority(GetCurrentThread(), kThreadPriorityHigh);
 
-			for (int d = 0; d < 4; ++d)
-			{
-				// 预热 (冷缓存/分支预测器/首次页缺失不纳入统计)
-				runDomainCPUMs(d, 8192);
+				// 探测一次高分辨率口径 (病态系统 QPC 可能不可用, 则全程回落节拍口径)
+				const bool hr = (res.highResTiming && runDomainQPCMs(0, 1024) >= 0.0);
+				res.highResTiming = hr;
+				auto timeMs = [&](int d, uint64_t iters) -> double {
+					return hr ? runDomainQPCMs(d, iters) : runDomainCPUMs(d, iters);
+				};
 
-				// 逐步放大轮数, 保证计时超过系统时钟节拍 (GetThreadTimes 以节拍更新)
-				uint64_t iters = 1u << 20;
-				double ms = runDomainCPUMs(d, iters);
-				int guard = 0;
-				while (ms < 30.0 && guard++ < 12 && iters < (1ull << 40))
+				// 机器级预热 (~2s): 4 内核各按 ~500ms 墙钟预算跑一段, 让冷启动/待机
+				// 后的 CPU 尽快进入持续负载的 turbo 稳态, 压低首轮校准与后续校准间的偏差
 				{
-					iters *= 4;
-					ms = runDomainCPUMs(d, iters);
+					LARGE_INTEGER f0, p0, p1;
+					if (QueryPerformanceFrequency(&f0) && f0.QuadPart > 0)
+						for (int d = 0; d < 4; ++d)
+						{
+							QueryPerformanceCounter(&p0);
+							for (;;)
+							{
+								runKernel(d, 1u << 20);
+								QueryPerformanceCounter(&p1);
+								if ((double)(p1.QuadPart - p0.QuadPart) * 1000.0 / (double)f0.QuadPart >= 500.0)
+									break;
+							}
+						}
 				}
-				if (!(ms > 0.0))
-				{
-					res.stable = false;
-					continue;
-				}
-				double itersPerMs = (double)iters / ms;
 
-				double bestIPS = 0.0;
-				double bestMs = 0.0;
-				for (double target : kCalibTargetMs)
+				for (int d = 0; d < 4; ++d)
 				{
-					uint64_t it = (uint64_t)(itersPerMs * target) + 8;
-					if (it < 64)
-						it = 64;
-					double m = runDomainCPUMs(d, it);
-					if (m < 20.0)
-					{ // 单次测量分辨率兜底 (至少跨一个时钟节拍)
-						it *= 8;
-						m = runDomainCPUMs(d, it);
-					}
-					if (!(m > 0.0) || instPerIter[d] <= 0.0)
-						continue;
-					double ips = ((double)it * instPerIter[d]) * 1000.0 / m;
-					if (ips > bestIPS)
+					// 预热 (冷缓存/分支预测器/首次页缺失不纳入统计)
+					runKernel(d, 8192);
+
+					// 逐步放大轮数, 压低相对误差 (节拍口径下同时保证超过系统时钟节拍)
+					uint64_t iters = 1u << 20;
+					double ms = timeMs(d, iters);
+					int guard = 0;
+					while (ms < 30.0 && guard++ < 12 && iters < (1ull << 40))
 					{
-						bestIPS = ips;
-						bestMs = m;
+						iters *= 4;
+						ms = timeMs(d, iters);
 					}
+					if (!(ms > 0.0))
+					{
+						// 该域完全测不出: 显式清零 (0 = 无效), 不再沿用默认 1.0 冒充健康
+						res.domainIPS[d] = 0.0;
+						res.domainCPUMs[d] = 0.0;
+						res.domainFactor[d] = 0.0;
+						res.stable = false;
+						continue;
+					}
+					double itersPerMs = (double)iters / ms;
+
+					// 持续预热 (~512ms): 让核心 turbo 沉降到持续负载频率,
+					// 压制"突发峰值 vs 持续频率"造成的跨轮偏差
+					const uint64_t warmIt = (uint64_t)(itersPerMs * 512.0);
+					if (warmIt > 0)
+						timeMs(d, warmIt);
+
+					// 多时长交叉取中位数: 中位数对 turbo 瞬态不敏感;
+					// (旧"取每指令耗时最小"实为选最大 IPS, 恰好选中突发样本, 偏差被放大)
+					struct Pick
+					{
+						double ips;
+						double ms;
+					};
+					Pick picks[3];
+					int np = 0;
+					for (double target : kCalibTargetMs)
+					{
+						uint64_t it = (uint64_t)(itersPerMs * target) + 8;
+						if (it < 64)
+							it = 64;
+						double m = timeMs(d, it);
+						if (m < 20.0)
+						{ // 单次测量时长下限兜底 (高分辨率口径下为相对误差下限)
+							it *= 8;
+							m = timeMs(d, it);
+						}
+						if (!(m > 0.0) || ipi[d] <= 0.0)
+							continue;
+						picks[np++] = {((double)it * ipi[d]) * 1000.0 / m, m};
+					}
+					double bestIPS = 0.0;
+					double bestMs = 0.0;
+					if (np > 0)
+					{
+						std::sort(picks, picks + np, [](const Pick &a, const Pick &b) { return a.ips < b.ips; });
+						const int mid = np / 2;
+						// 偶数样本取中间两值平均, 奇数取中位
+						bestIPS = (np % 2 == 0) ? (picks[mid - 1].ips + picks[mid].ips) * 0.5 : picks[mid].ips;
+						bestMs = (np % 2 == 0) ? (picks[mid - 1].ms + picks[mid].ms) * 0.5 : picks[mid].ms;
+					}
+
+					// 零值兜底: 若该域所有目标档都未测出 (全部 0), 加长区间再试一次;
+					// 仍为 0 则因子记 0 并标记该域无效 (几何平均自动跳过)
+					if (bestIPS <= 0.0 && ipi[d] > 0.0)
+					{
+						uint64_t big = 1ull << 26;
+						double m = 0.0;
+						int guard2 = 0;
+						while (m < 200.0 && guard2++ < 14 && big < (1ull << 44))
+						{
+							big *= 4;
+							m = timeMs(d, big);
+						}
+						if (m > 0.0)
+						{
+							bestIPS = ((double)big * ipi[d]) * 1000.0 / m;
+							bestMs = m;
+						}
+					}
+
+					res.domainIPS[d] = bestIPS;
+					res.domainCPUMs[d] = bestMs;
+					res.domainFactor[d] = (bestIPS > 0.0 && res.refIPS > 0.0) ? bestIPS / res.refIPS : 0.0;
+					if (!(res.domainFactor[d] > 0.0))
+						res.stable = false;
 				}
 
-				res.domainIPS[d] = bestIPS;
-				res.domainCPUMs[d] = bestMs;
-				res.domainFactor[d] = (res.refIPS > 0.0) ? bestIPS / res.refIPS : 1.0;
-				if (!(res.domainFactor[d] > 0.0))
-					res.stable = false;
-			}
+				SetThreadPriority(GetCurrentThread(), oldPri);
+			});
+			meas.join();
 		}
 
 		double g = 1.0;
@@ -306,7 +413,7 @@ namespace myd
 			res.stable = false; // 任一域失败即视为校准不稳定
 
 		QueryPerformanceCounter(&wt2);
-		res.calibWallMs = (wt2.QuadPart - wt1.QuadPart) * 1000.0 / (double)wf.QuadPart;
+		res.calibWallMs = (wf.QuadPart > 0) ? (wt2.QuadPart - wt1.QuadPart) * 1000.0 / (double)wf.QuadPart : 0.0;
 
 		return res;
 	}

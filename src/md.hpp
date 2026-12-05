@@ -74,8 +74,11 @@ namespace myd
 	//   1. 内核基准固定, 每域的"每轮动态指令数"在开发期用 llvm-objdump 静态推导后硬编码为
 	//      常量 kInstPerIter[4]。同一发布版二进制 ≡ 同一指令数, 与运行所在 CPU 完全无关,
 	//      这正是"指令数 × 固定参考 IPC"的落地形态。
-	//   2. 本地测量: 绑核 + GetThreadTimes(单线程用户态 CPU 时间), 避免 QPC 墙钟与判题
-	//      GetProcessTimes 之间的单位错配。
+	//   2. 本地测量: 专用高优先级线程 + 绑核 + QueryPerformanceCounter 高分辨率口径。
+	//      校准核为"单线程、绑核、无阻塞"紧循环, 其间墙钟差即用户态 CPU 时间, 与判题
+	//      的用户态口径一致且不受 GetThreadTimes 系统时钟节拍(~15.6ms)量化影响
+	//      (量化会同时造成"区间差 0 → 参数为 0"与"(迭代数, 测量值)组合重复 → 参数重复")。
+	//      节拍口径仅作为 QPC 不可用时的兜底 (runDomainCPUMs)。
 	//   3. 参考刻度: refIPS = refFactor × 1e8, GUI 可配置 (refFactor = IPC × GHz)。
 	//   4. 因子: factor_d = ips_d / refIPS; 综合 = 4 域几何平均。toOJTime(t) = t × 综合因子。
 
@@ -92,11 +95,12 @@ namespace myd
 	{
 		double speedFactor = 1.0;					   // 综合因子 (4 域几何平均)
 		double refIPS = 0.0;						   // 参考机每秒指令数
-		double domainFactor[4] = {1.0, 1.0, 1.0, 1.0}; // 各域因子
+		double domainFactor[4] = {1.0, 1.0, 1.0, 1.0}; // 各域因子 (0 = 该域无效)
 		double domainIPS[4] = {0.0, 0.0, 0.0, 0.0};	   // 各域实测每秒指令
 		double domainCPUMs[4] = {0.0, 0.0, 0.0, 0.0};  // 各域采用的(最优)本地用户态CPU时间
 		double calibWallMs = 0.0;					   // 校准总耗时(墙钟)
 		bool stable = false;						   // 是否得到有效因子
+		bool highResTiming = true;					   // 是否使用 QPC 高分辨率口径 (false = 系统时钟节拍兜底)
 	};
 
 	// 默认参考机因子: IPC × GHz = 3.0 (等价 IPC=1 × GHz=3), 参考指令数 = factor × 1e8
@@ -115,7 +119,8 @@ namespace myd
 		10.0, // Branch
 	};
 
-	// 绑核校准的目标时长档位 (ms): 多时长交叉, 取最优(每指令耗时最小)消除 turbo 抖动
+	// 绑核校准的目标时长档位 (ms): 多时长交叉后取中位数 (对 turbo 瞬态不敏感;
+	// 取"最大 IPS"会选中突发样本, 跨轮偏差反而被放大), 每域测量前另有 ~512ms 持续预热
 	inline constexpr double kCalibTargetMs[3] = {80.0, 160.0, 320.0};
 
 	class OJTimer
@@ -124,7 +129,10 @@ namespace myd
 		static OJTimer &getInstance();
 
 		// 校准: 返回完整结果并缓存综合因子
-		// bindCore<0 表示不绑核; refFactor = IPC × GHz 定义参考机 (参考指令数 = refFactor × 1e8)
+		// bindCore 在 [0,63] 时绑该核实测; bindCore<0 表示未指定, 实测线程默认绑核 0
+		// (混合架构 CPU 的首个 P 核), 避免 P/E 核跳动导致数值不可重复
+		// refFactor = IPC × GHz 定义参考机 (参考指令数 = refFactor × 1e8)
+		// 实际测量在专用高优先级线程中执行, 调用线程 (GUI) 不会阻塞数秒
 		OJTimerResult doCalibrate(int bindCore, double refFactor);
 
 		double getSpeedFactor() const

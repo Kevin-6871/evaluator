@@ -12,9 +12,9 @@
 
 | 路径                   | 职责                                                                                                                                      |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.cpp`       | 全部 GUI：CustomLineEdit / CardWidget / SettingsDialog（设置子窗）/ DiffWindow（差异窗口）/ CaseListDialog（测试点列表）/ BatchResultsDialog（批量详情）/ MicaWindow（主窗，Mica + 半透卡片）、热键、设置持久化 |
+| `src/main.cpp`       | 全部 GUI：CustomLineEdit / CardWidget / SettingsDialog（设置子窗）/ DiffWindow（差异窗口）/ CaseListDialog（测试点列表）/ BatchResultsDialog（批量详情，顶栏右上角「导出」按钮生成自包含 HTML 报告：汇总矩阵 + 分选手明细，浅色调，`buildHtmlReport` 为文件级静态函数）/ MicaWindow（主窗，Mica + 半透卡片）、热键、设置持久化 |
 | `src/evaluator.cpp/.hpp` | 编译/运行/判题核心（评价与 GUI 完全解耦）；`TestCaseResult` 含 `expectedOutput/actualOutput`（供差异比较）；通过 Qt 信号向 GUI 推送结果（LemonLime 风格） |
-| `src/md.cpp/.hpp`    | `myd::OJTimer` 校准、CPU/内存计时、速度因子                                                                                                                                   |
+| `src/md.cpp/.hpp`    | `myd::OJTimer` 校准、CPU/内存计时、速度因子（校准实测 = 专用高优先级线程 + 绑核(未指定时默认核 0) + QPC 高分辨口径 + 机器级预热 + 多时长中位数；`GetThreadTimes` 节拍口径仅兜底；`OJTimerResult.highResTiming` 标记实际口径） |
 | `src/difftool.cpp/.hpp` | 按词 LCS 差异算法（`difftool::computeDiff`），纯 QtCore 可单测                                                                                       |
 | `TODO.txt`           | 用户用于记录自己的想法，**与任何会话无关**，也不要读取或遵循                                                                                                        |
 | `QT.pro`             | qmake 工程文件（SOURCES/HEADERS 同步维护）                                                                                                        |

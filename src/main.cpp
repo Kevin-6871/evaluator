@@ -363,14 +363,140 @@ class DiffWindow : public MicaDialog {
 	}
 };
 
+// ==================== 批量详情 → HTML 报告 ====================
+static QString htmlEscape(const QString &s) {
+	QString o = s;
+	o.replace('&', "&amp;"); o.replace('<', "&lt;"); o.replace('>', "&gt;"); o.replace('"', "&quot;");
+	return o;
+}
+
+// 判定结果 → CSS 类 (报告配色固定浅色, 与系统深浅模式无关)
+static QString verdictCssClass(int verdict) {
+	switch (verdict) {
+		case JudgeVerdict::AC: return "ac";
+		case JudgeVerdict::WA: return "wa";
+		case JudgeVerdict::TLE_CPU: case JudgeVerdict::TLE_WALL: return "tle";
+		case JudgeVerdict::MLE: return "mle";
+		case JudgeVerdict::CE: return "ce";
+		case JudgeVerdict::RUN_ERR: return "re";
+		default: return "dim";
+	}
+}
+
+// 题目级摘要文本 (与详情树 refresh() 的展示逻辑保持一致)
+static QString problemSummaryCell(const BatchProblemResult &pr) {
+	bool isWJ = (pr.verdict == JudgeVerdict::OK && pr.totalCount == 0 && !pr.scoreError);
+	if (!pr.srcFound) return "源码未找到";
+	if (isWJ) return "WJ";
+	if (pr.scoreError) return "测试点编制错误";
+	if (pr.verdict == JudgeVerdict::CE) return "CE";
+	return JudgeVerdict::toString(pr.verdict) + " · " + QString::number(pr.score);
+}
+
+// 生成自包含 HTML 报告 (浅色调、可打印、浏览器直接打开)
+static QString buildHtmlReport(const QString &title, const QVector<BatchContestantResult> &contestants, const QString &statusText) {
+	int problemCount = 0;
+	for (const BatchContestantResult &cr : contestants) { if ((int)cr.problems.size() > problemCount) problemCount = (int)cr.problems.size(); }
+
+	QString out;
+	out += "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n";
+	out += QString("<title>%1</title>\n").arg(htmlEscape(title));
+	out += "<style>\n"
+		   "body{font-family:'Microsoft YaHei UI','Segoe UI',sans-serif;background:#fafafa;color:#1c1c1c;margin:0;padding:24px;}\n"
+		   "h1{font-size:22px;margin:0 0 4px;}\n"
+		   "h2{font-size:16px;margin:28px 0 6px;border-bottom:2px solid #e0e0e0;padding-bottom:4px;}\n"
+		   ".meta{color:#666;font-size:13px;margin-bottom:18px;}\n"
+		   "table{border-collapse:collapse;margin:10px 0 20px;font-size:13px;background:#fff;}\n"
+		   "th,td{border:1px solid #d9d9d9;padding:4px 10px;text-align:left;white-space:nowrap;}\n"
+		   "th{background:#f0f0f0;}\n"
+		   "td.num{text-align:right;font-family:Consolas,monospace;}\n"
+		   "tr.probline td{background:#f7f7f7;font-weight:bold;}\n"
+		   ".ac{color:#1a7f37;font-weight:bold;}.wa{color:#c0392b;font-weight:bold;}\n"
+		   ".tle,.mle{color:#d68910;font-weight:bold;}.ce{color:#a04000;font-weight:bold;}\n"
+		   ".re{color:#8e44ad;font-weight:bold;}.dim{color:#888;}\n"
+		   "footer{margin-top:28px;color:#999;font-size:12px;}\n"
+		   "</style>\n</head>\n<body>\n";
+	out += QString("<h1>%1</h1>\n").arg(htmlEscape(title));
+	out += QString("<p class=\"meta\">生成时间: %1 · 状态: %2 · 选手 %3 人 · 题目 %4 道</p>\n")
+		   .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"), htmlEscape(statusText), QString::number(contestants.size()), QString::number(problemCount));
+
+	// 汇总表: 选手 × 题目
+	if (problemCount > 0) {
+		out += "<h2>结果汇总</h2>\n<table>\n<tr><th>选手</th>";
+		if (contestants.size() > 0)
+			for (int pi = 0; pi < problemCount; ++pi) {
+				QString pname;
+				for (const BatchContestantResult &cr : contestants) { if ((int)cr.problems.size() > pi) { pname = cr.problems[pi].problemName; break; } }
+				out += QString("<th>%1</th>").arg(htmlEscape(pname));
+			}
+		out += "</tr>\n";
+		for (const BatchContestantResult &cr : contestants) {
+			out += QString("<tr><td><b>%1</b></td>").arg(htmlEscape(cr.name));
+			if (!cr.found) {
+				out += QString("<td colspan=\"%1\" class=\"dim\">目录不存在</td>").arg(problemCount);
+			} else {
+				for (int pi = 0; pi < (int)cr.problems.size(); ++pi) {
+					const BatchProblemResult &pr = cr.problems[pi];
+					const QString cls = (!pr.srcFound) ? "dim" : verdictCssClass(pr.verdict);
+					out += QString("<td class=\"%1\">%2</td>").arg(cls).arg(htmlEscape(problemSummaryCell(pr)));
+				}
+				if ((int)cr.problems.size() < problemCount)
+					out += QString("<td colspan=\"%1\"></td>").arg(problemCount - (int)cr.problems.size());
+			}
+			out += "</tr>\n";
+		}
+		out += "</table>\n";
+	}
+
+	// 每位选手的明细 (按题目分组的小表)
+	for (const BatchContestantResult &cr : contestants) {
+		out += QString("<h2>选手: %1</h2>\n").arg(htmlEscape(cr.name));
+		if (!cr.found) { out += "<p class=\"dim\">目录不存在</p>\n"; continue; }
+		for (const BatchProblemResult &pr : cr.problems) {
+			if (pr.cases.isEmpty()) {
+				out += "<table>\n"
+					   + QString("<tr class=\"probline\"><td colspan=\"8\">%1 — <span class=\"%2\">%3</span></td></tr>\n")
+							.arg(htmlEscape(pr.problemName), pr.srcFound ? verdictCssClass(pr.verdict) : "dim", htmlEscape(problemSummaryCell(pr)))
+					   + "</table>\n";
+				continue;
+			}
+			out += "<table>\n";
+			out += QString("<tr class=\"probline\"><td colspan=\"8\">%1 — <span class=\"%2\">%3</span> (%4/%5 通过)</td></tr>\n")
+						.arg(htmlEscape(pr.problemName), verdictCssClass(pr.verdict), htmlEscape(problemSummaryCell(pr)), QString::number(pr.acCount), QString::number(pr.totalCount));
+			out += "<tr><th>测试点</th><th>输入文件</th><th>CPU(ms)</th><th>OJ(ms)</th><th>墙钟(ms)</th><th>内存(MB)</th><th>状态</th><th>得分</th></tr>\n";
+			for (const TestCaseResult &tc : pr.cases) {
+				const QString vcls = verdictCssClass(tc.verdict);
+				out += QString("<tr><td>%1</td><td>%2</td><td class=\"num\">%3</td><td class=\"num\">%4</td><td class=\"num\">%5</td><td class=\"num\">%6</td><td class=\"%7\">%8</td><td class=\"num\">%9</td></tr>\n")
+							.arg(QString::number(tc.index), htmlEscape(tc.inputFile),
+							 QString::number(tc.cpuTimeMs, 'f', 1), QString::number(tc.ojTimeMs, 'f', 1),
+							 QString::number(tc.wallTimeMs, 'f', 1), QString::number(tc.peakMemBytes / 1048576.0, 'f', 1),
+							 vcls, verdictLabel(tc.verdict), tc.score > 0 ? QString::number(tc.score) : QString());
+			}
+			out += "</table>\n";
+		}
+	}
+
+	out += "<footer>由 MB 评测器生成 · OJ(ms) 为参考机折算预估用时 · 判定: AC 正确 / WA 答案错误 / TLE-CPU CPU超时 / TLE-WALL 墙钟超时 / MLE 内存超限 / CE 编译错误 / RE 运行错误</footer>\n";
+	out += "</body>\n</html>\n";
+	return out;
+}
+
 class BatchResultsDialog : public MicaDialog {
   public:
 	explicit BatchResultsDialog(const QString &title, const QVector<BatchContestantResult> &contestants, QWidget *parent = nullptr) : MicaDialog(parent), m_contestants(contestants) {
 		setWindowTitle(title); setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint); setWindowModality(Qt::NonModal); setAttribute(Qt::WA_DeleteOnClose); resize(960, 620);
 		bool isDark = isSystemDarkMode();
-		
+
 		QVBoxLayout *v = new QVBoxLayout(this); v->setContentsMargins(8, 8, 8, 6); v->setSpacing(4);
-		m_progressLabel = new QLabel(this); v->addWidget(m_progressLabel);
+		// 顶栏: 进度/状态标签靠左, "导出" 按钮靠右 (右上角)
+		QHBoxLayout *topRow = new QHBoxLayout(); topRow->setContentsMargins(0, 0, 0, 0); topRow->setSpacing(4);
+		m_progressLabel = new QLabel(this);
+		m_exportBtn = new QPushButton("导出", this);
+		m_exportBtn->setToolTip("将当前评测详情导出为 HTML 报告文件");
+		m_exportBtn->setMinimumWidth(70);
+		connect(m_exportBtn, &QPushButton::clicked, this, &BatchResultsDialog::exportReport);
+		topRow->addWidget(m_progressLabel, 1); topRow->addWidget(m_exportBtn);
+		v->addLayout(topRow);
 
 		m_tree = new QTreeWidget(this);
 		m_tree->setColumnCount(7);
@@ -479,7 +605,25 @@ class BatchResultsDialog : public MicaDialog {
 
   private:
 	void updateProgressLabel() { if (m_totalCases <= 0) m_progressLabel->setText(QStringLiteral("共 %1 位选手").arg(m_contestants.size())); else m_progressLabel->setText(QStringLiteral("已完整 %1/%2 测试点  |  共 %3 位选手").arg(m_completedCases).arg(m_totalCases).arg(m_contestants.size())); }
-	QVector<BatchContestantResult> m_contestants; QTreeWidget *m_tree; QLabel *m_progressLabel; int m_completedCases = 0; int m_totalCases = 0;
+
+	// 导出当前详情 (m_contestants 为 refresh() 同步的最新快照, 评测中导出即为进行中的快照) 为 HTML 报告
+	void exportReport() {
+		if (m_contestants.isEmpty()) { QMessageBox::information(this, "导出", "尚无评测内容可导出。"); return; }
+		const QString defName = QStringLiteral("评测详情报告_") + QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss") + QStringLiteral(".html");
+		const QString chosen = QFileDialog::getSaveFileName(this, "导出 HTML 报告", QDir::currentPath() + "/" + defName, "HTML 报告 (*.html)");
+		if (chosen.isEmpty()) return;
+		QFile f(chosen);
+		if (!f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+			QMessageBox::critical(this, "导出", "无法写入文件:\n" + chosen);
+			return;
+		}
+		QTextStream ts(&f);
+		ts << buildHtmlReport(windowTitle(), m_contestants, m_progressLabel ? m_progressLabel->text() : QString());
+		f.close();
+		QMessageBox::information(this, "导出", "导出成功:\n" + chosen);
+	}
+
+	QVector<BatchContestantResult> m_contestants; QTreeWidget *m_tree; QLabel *m_progressLabel; QPushButton *m_exportBtn; int m_completedCases = 0; int m_totalCases = 0;
 };
 
 class MicaWindow : public QMainWindow {
@@ -627,22 +771,25 @@ class MicaWindow : public QMainWindow {
 		double refFactor = m_refFactorEdit->text().toDouble(); if (refFactor <= 0.0) refFactor = myd::kDefaultRefFactor;
 		int rawCore = m_coreEdit->text().toInt(); int core = rawCore; if (core > 0) core -= 1; if (core < -1) core = -1; m_lastRefFactor = refFactor;
 		appendBriefOutput("==================== CPU校准 ====================\n");
-		appendBriefOutput("校准完成！\n");
-		
+		appendBriefOutput("校准中(需数秒)...\n");
+
 		myd::OJTimerResult res = myd::OJTimer::getInstance().doCalibrate(core, refFactor);
-		
+
+		appendBriefOutput(QString("校准完成: 综合速度因子 %1%2\n").arg(res.speedFactor, 0, 'f', 4).arg(res.stable ? "" : "  (警告:校准异常)"));
+
 		QString logStr;
 		logStr += QString("==================== CPU校准 ====================\n");
 		logStr += QString("参考机因子:%1 (IPC×GHz), 参考指令数 = %2 指令/秒\n").arg(refFactor, 0, 'f', 3).arg(res.refIPS, 0, 'f', 3);
+		logStr += QString("计时口径:%1\n").arg(res.highResTiming ? QStringLiteral("QPC 高分辨 (专用高优先级线程)") : QStringLiteral("系统时钟节拍 (兜底)"));
 		static const char *const dom[] = {"整型", "浮点", "内存", "分支"};
 		for (int d = 0; d < 4; ++d) {
-			logStr += QString("  %1:IPS=%2e9  本地CPU=%3ms  因子=%4\n").arg(dom[d]).arg(res.domainIPS[d] / 1e9, 0, 'f', 4).arg(res.domainCPUMs[d], 0, 'f', 1).arg(res.domainFactor[d], 0, 'f', 4);
+			logStr += QString("  %1:IPS=%2e9  本地CPU=%3ms  因子=%4%5\n").arg(dom[d]).arg(res.domainIPS[d] / 1e9, 0, 'f', 4).arg(res.domainCPUMs[d], 0, 'f', 1).arg(res.domainFactor[d], 0, 'f', 4).arg(res.domainFactor[d] > 0.0 ? "" : QStringLiteral("  [该域无效]"));
 		}
 		logStr += QString("综合速度因子:%1\t").arg(res.speedFactor, 0, 'f', 4);
 		logStr += QString("校准耗时:%1 ms%2\t").arg(res.calibWallMs, 0, 'f', 0).arg(res.stable ? "" : "  (警告:校准异常)");
 		logStr += QString("实测综合 IPS:%1e9\t").arg(res.refIPS * res.speedFactor / 1e9, 0, 'f', 4);
 		logStr += "\n==================== 校准结束 ====================\n\n";
-		
+
 		appendFullLog(logStr);
 	}
 	
