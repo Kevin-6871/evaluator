@@ -94,7 +94,11 @@ E:\Appk\msys64\ucrt64\bin\g++.exe -std=c++17 -I"C:\Qt\6.11.2\mingw_64\include\Qt
   - `progressTick(completed, total)` — 进度 tick（题数）
   - `batchFinished(ok, results, compileOut)` — 全部完成（results 按值传递）
 - GUI 在 `onCaseFinished` 中维护 `m_batchWorkResults`（仅 GUI 线程访问），`batchFinished` 时一次性替换 `m_batchResults`，避免线程竞争。
-- 批量评测详情弹窗（`BatchResultsDialog`）支持 `refresh()` 增量更新，展开/折叠题目节点时重建内联表格。
+- 题目行判定在 `onCaseFinished` 中按**首非 AC 口径**实时计算（与核心端 `runContestantProblem` 完全一致：全 AC 显示 AC，否则显示首个非 AC 判定 WA/TLE/…），保证评测过程中 WA/TLE 等标志随逐点到达即时显示，而非"完成后才显示"。
+- 批量详情弹窗（`BatchResultsDialog`）支持 `refresh()` 增量更新；顶栏右上角「导出」按钮生成自包含 HTML 报告（汇总矩阵 + 分选手明细，浅色调）。
+- **得分显示门控**：用例名含 `*倍率(>1)` 或 `@权重(>0)` 才视为"显式规定得分"；否则 HTML 报告与详情树均不显示"得分"列（`hasExplicitScore`）。
+- 测试点按**自然序**排序（`evaluator.cpp` 的 `naturalIndex`：取最后一个 `-`/`_` 后的数字段，忽略尾部 `*N/@N` 分值标记）。
+- `testcases/batch_samples` 夹具含**输入驱动的忙碌预热**（各测试点约 20~45ms 且互不相同，用于让 CPU/OJ/墙钟计时可观测——亚毫秒程序会被系统时钟节拍量化为 0）；调整夹具时保持 OJ 折算后远低于默认 1000ms 时限。
 
 ## 测试与验证（每次改动必做）
 

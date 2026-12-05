@@ -514,7 +514,7 @@ class BatchResultsDialog : public MicaDialog {
 
 		m_tree = new QTreeWidget(this);
 		m_tree->setColumnCount(7);
-		m_tree->setHeaderLabels({"选手 / 题目 / 测试点", "CPU(ms)", "OI(ms)", "墙钟(ms)", "内存(MB)", "状态", "得分"});
+		m_tree->setHeaderLabels({"选手 / 题目 / 测试点", "CPU(ms)", "OJ(ms)", "墙钟(ms)", "内存(MB)", "状态", "得分"});
 		m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
 		m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
 		
