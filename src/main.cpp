@@ -1001,7 +1001,13 @@ class MicaWindow : public QMainWindow {
 		}
 	case_done:
 		appendBriefOutput(QString("%1 %2 T%3:%4\n").arg(contestantName).arg(problemName).arg(caseIndex+1).arg(JudgeVerdict::toString(verdict)));
-		appendFullLog(QString("[%1] %2 测试点 %3 → %4 | CPU: %5ms | 墙钟: %6ms | 内存: %7MB | 得分: %8\n").arg(contestantName, problemName).arg(caseIndex+1).arg(JudgeVerdict::toString(verdict)).arg(cpuMs, 0, 'f', 1).arg(wallMs, 0, 'f', 1).arg(memMB, 0, 'f', 1).arg(score));
+		// [实时] 标记: 本行在测试点完成的瞬间打印 (任意判定 AC/WA/TLE/MLE/RE 均如此),
+		// 时间戳用于核对"判定随测试点到达即时传输, 而非评测结束才显示"
+		appendFullLog(QString("[实时 %1] %2 测试点 %3 → %4 | CPU: %5ms | 墙钟: %6ms | 内存: %7MB | 得分: %8\n")
+			.arg(QDateTime::currentDateTime().toString("HH:mm:ss.zzz"))
+			.arg(contestantName, problemName)
+			.arg(caseIndex+1).arg(JudgeVerdict::toString(verdict))
+			.arg(cpuMs, 0, 'f', 1).arg(wallMs, 0, 'f', 1).arg(memMB, 0, 'f', 1).arg(score));
 		if (m_batchResultsDialog) m_batchResultsDialog->refresh(m_batchWorkResults);
 	}
 

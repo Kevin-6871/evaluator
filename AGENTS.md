@@ -99,6 +99,7 @@ E:\Appk\msys64\ucrt64\bin\g++.exe -std=c++17 -I"C:\Qt\6.11.2\mingw_64\include\Qt
 - **得分显示门控**：用例名含 `*倍率(>1)` 或 `@权重(>0)` 才视为"显式规定得分"；否则 HTML 报告与详情树均不显示"得分"列（`hasExplicitScore`）。
 - 测试点按**自然序**排序（`evaluator.cpp` 的 `naturalIndex`：取最后一个 `-`/`_` 后的数字段，忽略尾部 `*N/@N` 分值标记）。
 - `testcases/batch_samples` 夹具含**输入驱动的忙碌预热**（各测试点约 20~45ms 且互不相同，用于让 CPU/OJ/墙钟计时可观测——亚毫秒程序会被系统时钟节拍量化为 0）；调整夹具时保持 OJ 折算后远低于默认 1000ms 时限。
+- `testcases/batch_samples` 含 **tle 时限夹具**（`test/tle-1` 毫秒级 AC; `test/tle-2` n=500000000 → 5×10⁹ 轮忙碌必超墙钟硬限 → TLE-WALL，仅 bob 提供 tle.cpp，其余选手"未找到"）：用于验证评测过程中 TLE 等非 AC 判定随测试点完成即时到达详情弹窗（核心端 `caseFinished` 对全部判定 AC/WA/TLE/MLE/RE 同一出口；GUI 侧 `onCaseFinished` 对题目行按首非 AC 口径实时更新；完整日志 `[实时 HH:mm:ss.zzz]` 行带时间戳可核对到达时刻）。无头探针 `agent-use/batch_probe2.cpp` 断言 TLE 的 caseFinished 早于 batchFinished 到达且矩阵 20/20。
 
 ## 测试与验证（每次改动必做）
 
@@ -122,4 +123,5 @@ E:\Appk\msys64\ucrt64\bin\g++.exe -std=c++17 -I"C:\Qt\6.11.2\mingw_64\include\Qt
 - Qt 预编译版（MinGW）：`C:\Qt\6.11.2\mingw_64`（动态库，无静态 Qt——Qt6Core.dll 无法内嵌进 exe）。
 - g++：`E:\Appk\msys64\ucrt64\bin\g++.exe`（MSYS2 ucrt64，gcc 16.1）；发布用 ucrt64 g++ 链接 mingw\_64 的 Qt 库，经验证可用。
 - **坑**：持久终端里 PATH 若丢失 `E:\Appk\msys64\ucrt64\bin`，g++ 会无输出地返回 1（加载不到随附 DLL）；编译前确保该路径在 PATH。
+- **坑（PATH 运行时序）**：脚本/探针的运行时 PATH 若把 `C:\Qt\6.11.2\mingw_64\bin` 排在 `E:\Appk\msys64\ucrt64\bin` **之前**，g++(gcc16) 驱动与 cc1plus 会优先加载 Qt 附带 gcc13 运行时 DLL，协议不匹配导致 g++ **静默非零退出** → 所有可编译夹具被误判 CE（曾使批量探针 0 个 caseFinished、判定矩阵全崩）。顺序务必 `E:\Appk\msys64\ucrt64\bin;C:\Qt\6.11.2\mingw_64\bin`。
 
