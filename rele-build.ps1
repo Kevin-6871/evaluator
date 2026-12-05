@@ -187,5 +187,5 @@ try {
 # ==========================================================
 if (Test-Path $BuildDir) { Remove-Item -Recurse -Force $BuildDir -ErrorAction SilentlyContinue }
 
-Write-Host "构建与打包完成！" -ForegroundColor Green
+Write-Host "构建与打包完成" -ForegroundColor Green
 Write-Host "发布目录: $ReleaseDir" -ForegroundColor Cyan

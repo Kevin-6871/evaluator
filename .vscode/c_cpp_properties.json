@@ -12,7 +12,7 @@
             ],
             "compilerPath": "C:\\Qt\\6.11.2\\msvc2022_64\\bin\\cl.exe",
             "cStandard": "c17",
-            "cppStandard": "c++14",
+            "cppStandard": "c++26",
             "intelliSenseMode": "${default}"
         }
     ],

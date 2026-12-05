@@ -10,3 +10,12 @@ pack/
 evaluator_work_*/
 hellomain.cpp
 TODO.txt
+build_release/
+debug/
+release/
+Makefile*
+.qmake.stash
+QT-deploy/
+err_*.txt
+test_simple.cpp
+selftest_result*.txt

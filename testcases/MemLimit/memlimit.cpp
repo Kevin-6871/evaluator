@@ -13,7 +13,7 @@ int main() {
 		blocks.push_back(p);
 		total += 4 * 1024 * 1024LL;
 	}
-	FILE* out = fopen("source.out", "w");
+	FILE* out = fopen("memlimit.out", "w");
 	if (out) { fprintf(out, "%lld", total); fclose(out); }
 	return 0;
 }

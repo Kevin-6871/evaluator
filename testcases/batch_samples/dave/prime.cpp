@@ -3,7 +3,7 @@
 int main()
 {
 	int n;
-	FILE *in = fopen("source.in", "r");
+	FILE *in = fopen("prime.in", "r");
 	if (!in)
 		return 1;
 	if (fscanf(in, "%d", &n) != 1)
@@ -14,7 +14,7 @@ int main()
 	fclose(in);
 	if (n <= 1)
 	{
-		FILE *out = fopen("source.out", "w");
+		FILE *out = fopen("prime.out", "w");
 		if (!out)
 			return 1;
 		fprintf(out, "NO");
@@ -25,7 +25,7 @@ int main()
 	{
 		if (n % i == 0)
 		{
-			FILE *out = fopen("source.out", "w");
+			FILE *out = fopen("prime.out", "w");
 			if (!out)
 				return 1;
 			fprintf(out, "NO");
@@ -33,7 +33,7 @@ int main()
 			return 0;
 		}
 	}
-	FILE *out = fopen("source.out", "w");
+	FILE *out = fopen("prime.out", "w");
 	if (!out)
 		return 1;
 	fprintf(out, "YES");

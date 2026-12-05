@@ -3,7 +3,7 @@
 int main()
 {
 	int a, b;
-	FILE *in = fopen("source.in", "r");
+	FILE *in = fopen("aplusb.in", "r");
 	if (!in)
 		return 1;
 	if (fscanf(in, "%d %d", &a, &b) != 2)
@@ -12,7 +12,7 @@ int main()
 		return 1;
 	}
 	fclose(in);
-	FILE *out = fopen("source.out", "w");
+	FILE *out = fopen("aplusb.out", "w");
 	if (!out)
 		return 1;
 	fprintf(out, "%d", a - b); // BUG: 应该是 a + b

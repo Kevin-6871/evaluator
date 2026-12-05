@@ -3,7 +3,7 @@
 int main()
 {
 	int n;
-	FILE *in = fopen("source.in", "r");
+	FILE *in = fopen("fib.in", "r");
 	if (!in)
 		return 1;
 	if (fscanf(in, "%d", &n) != 1)
@@ -19,7 +19,7 @@ int main()
 		a = b;
 		b = t;
 	}
-	FILE *out = fopen("source.out", "w");
+	FILE *out = fopen("fib.out", "w");
 	if (!out)
 		return 1;
 	fprintf(out, "%d", b);
