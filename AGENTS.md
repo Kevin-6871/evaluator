@@ -100,6 +100,7 @@ E:\Appk\msys64\ucrt64\bin\g++.exe -std=c++17 -I"C:\Qt\6.11.2\mingw_64\include\Qt
 - 测试点按**自然序**排序（`evaluator.cpp` 的 `naturalIndex`：取最后一个 `-`/`_` 后的数字段，忽略尾部 `*N/@N` 分值标记）。
 - `testcases/batch_samples` 夹具含**输入驱动的忙碌预热**（各测试点约 20~45ms 且互不相同，用于让 CPU/OJ/墙钟计时可观测——亚毫秒程序会被系统时钟节拍量化为 0）；调整夹具时保持 OJ 折算后远低于默认 1000ms 时限。
 - `testcases/batch_samples` 含 **tle 时限夹具**（`test/tle-1` 毫秒级 AC; `test/tle-2` n=500000000 → 5×10⁹ 轮忙碌必超墙钟硬限 → TLE-WALL，仅 bob 提供 tle.cpp，其余选手"未找到"）：用于验证评测过程中 TLE 等非 AC 判定随测试点完成即时到达详情弹窗（核心端 `caseFinished` 对全部判定 AC/WA/TLE/MLE/RE 同一出口；GUI 侧 `onCaseFinished` 对题目行按首非 AC 口径实时更新；完整日志 `[实时 HH:mm:ss.zzz]` 行带时间戳可核对到达时刻）。无头探针 `agent-use/batch_probe2.cpp` 断言 TLE 的 caseFinished 早于 batchFinished 到达且矩阵 20/20。
+- **TLE 兜底口径**：TLE-WALL/TLE-CPU 测试点的 OJ 时长按 `max(CPU 折算值, OJ 时限)` 兜底（`runContestantProblem`，`qMax` 于 `limits.ojLimitMs`）——TLE 按定义参考机用时 ≥ 时限；若程序阻塞/休眠（用户态 CPU < 系统节拍，CPU 列如实记 0.0），纯折算 OJ=0 与 TLE 语义矛盾。CPU 列保留实测值（0.0 = 该程序当期真实未烧用户态 CPU）。
 
 ## 测试与验证（每次改动必做）
 

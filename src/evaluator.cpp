@@ -420,6 +420,12 @@ void EvaluatorCore::runContestantProblem(const QString &baseDir, const QString &
 
         if (v == JudgeVerdict::OK) r.verdict = (actualText == expectedText) ? JudgeVerdict::AC : JudgeVerdict::WA;
         else r.verdict = v;
+        // TLE 兜底口径: TLE 测试点按定义"参考机用时 ≥ OJ 时限"。
+        // 若程序在超时窗口内处于阻塞/休眠 (用户态 CPU 时间 < 系统节拍而记 0),
+        // 纯按 CPU 折算的 OJ 预估会变成 0.0, 与 TLE 语义矛盾且误导;
+        // 故 OJ 时间统一按 OJ 时限兜底取大 (CPU 列仍保留实测值)。
+        if (r.verdict == JudgeVerdict::TLE_WALL || r.verdict == JudgeVerdict::TLE_CPU)
+            r.ojTimeMs = qMax(r.ojTimeMs, limits.ojLimitMs);
         r.actualOutput = actualText; r.expectedOutput = expectedText;
         
         int w = r.weight > 0 ? r.weight : r.multiplier;
