@@ -981,8 +981,15 @@ class MicaWindow : public QMainWindow {
 				r.inputFile = inputFile; r.ansFile = ansFile; r.expectedOutput = expected; r.actualOutput = actual;
 				
 				pr.totalCount = pr.cases.size(); pr.acCount = 0;
-				for (const auto &tr : pr.cases) if (tr.verdict == JudgeVerdict::AC) pr.acCount++;
-				pr.verdict = (pr.acCount == pr.totalCount && pr.totalCount > 0) ? JudgeVerdict::AC : JudgeVerdict::OK;
+				int firstNonAc = JudgeVerdict::OK;
+				for (const auto &tr : pr.cases) {
+					if (tr.verdict == JudgeVerdict::AC) pr.acCount++;
+					else if (firstNonAc == JudgeVerdict::OK) firstNonAc = tr.verdict;
+				}
+				// 与核心端 (runContestantProblem) 同一口径: 全 AC 才显示 AC,
+				// 否则显示首个非 AC 判定 (WA/TLE/MLE/RE...), 保证评测过程中
+				// 题目行的判定标志与逐点同步更新, 而非"完成后才显示"
+				pr.verdict = (pr.acCount == pr.totalCount && pr.totalCount > 0) ? JudgeVerdict::AC : firstNonAc;
 				
 				int w = r.weight > 0 ? r.weight : r.multiplier;
 				pr.totalWeightedScore += w;
