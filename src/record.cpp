@@ -367,16 +367,23 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 		o["contestants"] = contestantsArr;
 
 		QFile f(s.m_root + "detail.json");
-		if (f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate))
-		{
+		if (f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
 			f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
 			f.close();
-		}
-		else {
+		} else {
+			QString errMsg = QString(" [finish failed] detail.json open error: %1\n").arg(f.errorString());
 			QFile df(s.m_root + "detail.log");
-				if (df.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
-					df.write("finish failed: detail.json not written\n");
-					df.close();
+			if (df.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+				QTextStream ts(&df);
+				ts << QDateTime::currentDateTime().toString("HH:mm:ss.zzz") << errMsg;
+				df.close();
+			} else {
+				QFile bf(s.m_root + "base.log");
+				if (bf.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+					QTextStream ts(&bf);
+					ts << QDateTime::currentDateTime().toString("HH:mm:ss.zzz") << errMsg;
+					bf.close();
+				}
 			}
 		}
 	}
