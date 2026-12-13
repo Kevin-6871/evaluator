@@ -321,10 +321,16 @@ class SettingsDialog : public MicaDialog {
 		QPushButton *clearBtn = new QPushButton("清除全部", page4); clearBtn->setMinimumWidth(80);
 		QPushButton *openDirBtn = new QPushButton("打开记录文件夹", page4); openDirBtn->setMinimumWidth(120);
 		archBtns->addWidget(delBtn); archBtns->addWidget(clearBtn); archBtns->addStretch(); archBtns->addWidget(openDirBtn);
+		QPushButton *openDetailBtn = new QPushButton("打开详情", page4); openDetailBtn->setMinimumWidth(80);
+		QPushButton *openReportBtn = new QPushButton("打开报告", page4); openReportBtn->setMinimumWidth(80);
+		archBtns->insertWidget(0, openDetailBtn); archBtns->insertWidget(1, openReportBtn);
 		f4->addLayout(archBtns);
 		m_stack->addWidget(page4);
 		refreshArchiveList();
 		connect(delBtn, &QPushButton::clicked, this, [this]() { deleteSelectedArchive(); });
+		connect(openDetailBtn, &QPushButton::clicked, this, [this]() { openSelectedArchiveDetail(); });
+		connect(openReportBtn, &QPushButton::clicked, this, [this]() { openSelectedArchiveReport(); });
+		connect(m_archiveList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *it) { Q_UNUSED(it); openSelectedArchiveDetail(); });
 		connect(clearBtn, &QPushButton::clicked, this, [this]() { clearAllArchivesConfirm(); });
 		connect(openDirBtn, &QPushButton::clicked, this, []() { const QString root = myd::record::testresultRoot(); if (!root.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(root)); });
 		
@@ -371,6 +377,7 @@ class SettingsDialog : public MicaDialog {
 		for (const myd::record::ArchiveEntry &e : es) {
 			QListWidgetItem *it = new QListWidgetItem(QStringLiteral("%1   [%2] %3").arg(e.name).arg(e.mode == "batch" ? "批量" : "普通").arg(e.status));
 			it->setData(Qt::UserRole, e.path);
+			it->setData(Qt::UserRole + 1, e.isMbz);
 			m_archiveList->addItem(it);
 		}
 		if (m_archiveList->count() == 0) {
@@ -402,6 +409,8 @@ class SettingsDialog : public MicaDialog {
 	QKeySequenceEdit *m_runHotEdit, *m_browseHotEdit, *m_settingsHotEdit;
 	QCheckBox *m_enableCardUI;
 	QLineEdit *m_compilerPathEdit; QListWidget *m_archiveList;
+	void openSelectedArchiveDetail();
+	void openSelectedArchiveReport();
 };
 
 class DiffWindow : public MicaDialog {
@@ -757,6 +766,46 @@ class BatchResultsDialog : public MicaDialog {
 
 	QVector<BatchContestantResult> m_contestants; QTreeWidget *m_tree; QLabel *m_progressLabel; QToolButton *m_exportBtn; QString m_recordDir; int m_completedCases = 0; int m_totalCases = 0;
 };
+
+// ==================== 设置-记录管理: 打开记录详情/报告 (复用 BatchResultsDialog) ====================
+void SettingsDialog::openSelectedArchiveDetail()
+{
+	QListWidgetItem *it = m_archiveList->currentItem();
+	if (!it || !(it->flags() & Qt::ItemIsEnabled)) return;
+	const QString path = it->data(Qt::UserRole).toString();
+	if (path.isEmpty()) return;
+	const bool isMbz = it->data(Qt::UserRole + 1).toBool();
+	QString recordDir = path;
+	QString tempDir;
+	if (isMbz) {
+		recordDir = myd::record::openArchive(path, QStringLiteral("mboj_archive"));
+		if (recordDir.isEmpty()) { QMessageBox::warning(this, "打开归档", "归档损坏或缺少 zstd, 无法解压。"); return; }
+		tempDir = QFileInfo(recordDir).absolutePath();
+	}
+	const QVector<BatchContestantResult> results = myd::record::loadDetail(recordDir);
+	if (results.isEmpty()) {
+		if (!tempDir.isEmpty()) QDir(tempDir).removeRecursively();
+		QMessageBox::information(this, "打开详情", "该记录无可重建的评测详情 (detail.json 缺失或为空)。");
+		return;
+	}
+	BatchResultsDialog *dlg = new BatchResultsDialog(QStringLiteral("评测详情 (存档)"), results, this, recordDir);
+	connect(dlg, &QObject::destroyed, this, [tempDir]() { if (!tempDir.isEmpty()) QDir(tempDir).removeRecursively(); });
+	dlg->show();
+}
+
+void SettingsDialog::openSelectedArchiveReport()
+{
+	QListWidgetItem *it = m_archiveList->currentItem();
+	if (!it || !(it->flags() & Qt::ItemIsEnabled)) return;
+	const QString path = it->data(Qt::UserRole).toString();
+	if (path.isEmpty()) return;
+	const bool isMbz = it->data(Qt::UserRole + 1).toBool();
+	QString report;
+	if (isMbz) report = path.left(path.size() - 4) + ".result.html";
+	else report = path + "result.html";
+	if (!QFileInfo::exists(report)) { QMessageBox::information(this, "打开报告", "该记录未导出过 HTML 报告。"); return; }
+	QDesktopServices::openUrl(QUrl::fromLocalFile(report));
+}
 
 // ==================== 存档管理 (枚举/打开/删除 testresult 记录与 .mbz 归档) ====================
 class ArchiveDialog : public MicaDialog {
