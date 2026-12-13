@@ -1224,6 +1224,11 @@ class MicaWindow : public QMainWindow {
 			ts.flush();
 		}
 		closeRecordLogs();
+		// compressToMbz 已删除未压缩目录但 base.log/detail.log 被日志句柄占用未能删除; 句柄释放后再清理一次
+		if (compressedOk && !recordDir.isEmpty())
+		{
+			QDir(recordDir).removeRecursively();
+		}
 		m_recordSession.reset();
 	}
 

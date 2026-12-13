@@ -833,6 +833,11 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 			}
 			else
 			{
+				// 残留空目录 (压缩后 removeRecursively 未能删除被占用的日志) 既无 detail.json 也无 info.json 时跳过,
+				// 否则用户双击残留目录报"detail.json 缺失"
+				if (!QFileInfo::exists(e.absoluteFilePath() + "/detail.json")
+					&& !QFileInfo::exists(e.absoluteFilePath() + "/info.json"))
+					continue;
 				a.status = "未压缩";
 			// 读 info.json 的 mode/time
 			const QString infoPath = e.absoluteFilePath() + "/info.json";
