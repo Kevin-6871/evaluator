@@ -10,14 +10,9 @@
 #include <QRandomGenerator>
 #include <QStandardPaths>
 #include "md.hpp"
+#include "paths.hpp"
+#include "record.hpp"
 
-#ifdef Q_OS_WIN
-static const char *const COMPILER_CANDIDATES[] = {
-	"C:/Qt/Tools/llvm-mingw1706_64/bin/g++.exe",
-	"C:/Qt/Tools/mingw1310_64/bin/g++.exe",
-	"C:/Qt/Tools/mingw810_64/bin/g++.exe",
-};
-#endif
 
 namespace JudgeVerdict
 {
@@ -91,27 +86,54 @@ static long long naturalIndex(const QString &baseName)
 
 void computeProblemScore(BatchProblemResult &pr)
 {
-	if (pr.cases.isEmpty()) { pr.totalWeightedScore = 0; pr.rawScoreSum = 0; pr.score = 0; pr.scoreError = false; return; }
+	if (pr.cases.isEmpty()) { pr.totalWeightedScore = 0; pr.rawScoreSum = 0; pr.score = 0; pr.scoreError = false; pr.evenScore = true; return; }
 	int totalWeighted = 0; int rawSum = 0;
+	bool hasExplicit = false;
 	for (const TestCaseResult &r : pr.cases) {
 		int w = r.weight > 0 ? r.weight : r.multiplier;
 		totalWeighted += w; if (r.verdict == JudgeVerdict::AC) rawSum += w;
+		if (r.weight > 0 || r.multiplier > 1) hasExplicit = true;
 	}
 	pr.totalWeightedScore = totalWeighted; pr.rawScoreSum = rawSum;
-	if (totalWeighted > 100) { pr.scoreError = true; pr.score = 0; }
-	else if (totalWeighted == 0) { pr.scoreError = true; pr.score = 0; }
-	else { pr.scoreError = false; pr.score = qRound((double)rawSum * 100.0 / (double)totalWeighted); }
+	if (!hasExplicit) {
+		// 均分口径: 无显式 *倍率(>1)/@权重(>0) → 每测试点 = 100/测试点数, 题级 = 过点数 × (100/总点数)
+		int ac = 0; for (const TestCaseResult &r : pr.cases) if (r.verdict == JudgeVerdict::AC) ac++;
+		pr.evenScore = true; pr.scoreError = false;
+		pr.score = qRound((double)ac * 100.0 / (double)pr.cases.size());
+	} else {
+		// 加权口径: 用例名显式规定得分
+		pr.evenScore = false;
+		if (totalWeighted > 100 || totalWeighted == 0) { pr.scoreError = true; pr.score = 0; }
+		else { pr.scoreError = false; pr.score = qRound((double)rawSum * 100.0 / (double)totalWeighted); }
+	}
 }
 } // namespace
 
 static QString makeWorkDir()
 {
 	const QString suffix = QString::number(QDateTime::currentMSecsSinceEpoch() % 1000000000) + "_" + QString::number(QRandomGenerator::global()->bounded(1000000));
-	{
-		if (QCoreApplication::instance()) {
-			const QString local = QCoreApplication::applicationDirPath() + "/evaluator_work_" + suffix;
-			if (QDir().mkpath(local)) {
-				QFile probe(local + "/.w"); if (probe.open(QIODevice::WriteOnly)) { probe.close(); QFile::remove(local + "/.w"); return local + "/"; }
+	// 优先可写目录: MSIX 容器内应用目录只读, 工作目录改放 %LOCALAPPDATA%\<appId>\
+	// (myd::writableDataRoot() 仅在检测到 MSIX 容器时返回非空, 否则空串)
+	const QString dataRoot = myd::writableDataRoot();
+	if (!dataRoot.isEmpty()) {
+		const QString local = dataRoot + "evaluator_work_" + suffix;
+		if (QDir().mkpath(local)) {
+			QFile probe(local + "/.w");
+			if (probe.open(QIODevice::WriteOnly)) {
+				probe.close();
+				QFile::remove(local + "/.w");
+				return local + "/";
+			}
+		}
+	}
+	if (QCoreApplication::instance()) {
+		const QString local = QCoreApplication::applicationDirPath() + "/evaluator_work_" + suffix;
+		if (QDir().mkpath(local)) {
+			QFile probe(local + "/.w");
+			if (probe.open(QIODevice::WriteOnly)) {
+				probe.close();
+				QFile::remove(local + "/.w");
+				return local + "/";
 			}
 		}
 	}
@@ -137,11 +159,10 @@ QString EvaluatorCore::resolveCompiler()
 		if (QFileInfo::exists(fullPath)) return fullPath;
 	}
 #ifdef Q_OS_WIN
-	if (QCoreApplication::instance()) { const QString bundled = QCoreApplication::applicationDirPath() + "/toolchain/bin/g++.exe"; if (QFileInfo::exists(bundled)) return bundled; }
-	for (const char *cand : COMPILER_CANDIDATES) { if (QFileInfo::exists(cand)) return QString::fromLocal8Bit(cand); }
 	const QString fromPath = QStandardPaths::findExecutable("g++.exe"); if (!fromPath.isEmpty()) return fromPath;
 #endif
-	return QString("g++");
+	// 找不到时返回空串 (不崩溃): 调用方 compile() 处报 "未找到 g++, 请在设置中指定路径"
+	return QString();
 }
 
 void EvaluatorCore::rewriteSourceStreams(const QString &destCpp, const QString &baseName)
@@ -169,12 +190,32 @@ bool EvaluatorCore::compile(const QString &srcPath, const QString &flags, QStrin
 	if (!flags.isEmpty()) args << flags.split(" ", Qt::SkipEmptyParts);
 	args << destCpp << "-o" << destExe;
 	QString compiler = resolveCompiler(); output += "编译命令: " + compiler + " " + args.join(" ") + "\n";
-	QProcess proc; proc.setWorkingDirectory(m_testDir); proc.start(compiler, args);
+	if (compiler.isEmpty()) { output += "未找到 g++, 请在设置中指定路径\n"; return false; }
+	QProcess proc; proc.setWorkingDirectory(m_testDir); QProcessEnvironment penv = QProcessEnvironment::systemEnvironment(); penv.insert("TMP", m_testDir); penv.insert("TEMP", m_testDir); penv.insert("TMPDIR", m_testDir); proc.setProcessEnvironment(penv); proc.start(compiler, args);
 	if (!proc.waitForFinished(-1)) { output += QString("编译失败: 无法启动编译器 \"%1\" (%2)\n").arg(compiler, proc.errorString()); return false; }
 	output += proc.readAllStandardOutput() + proc.readAllStandardError();
 	if (proc.exitStatus() == QProcess::CrashExit) { output += "编译失败: 编译器异常退出\n"; return false; }
 	return (proc.exitCode() == 0);
 }
+
+#ifdef Q_OS_WIN
+// 在主进程内试探 Job Object 是否可用: 容器策略 (如 MSIX 未放行 runFullTrust) 下
+// CreateJobObjectW / SetInformationJobObject 会失败 → 置 m_jobSupported=false (降级: TLE-WALL 保留,
+// TLE-CPU/MLE 峰值由 GetProcessMemoryInfo 近似). 本地非打包恒 true。
+bool EvaluatorCore::probeJobSupport()
+{
+	HANDLE job = CreateJobObjectW(nullptr, nullptr);
+	if (!job) { m_jobSupported = false; return false; }
+	JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = {};
+	jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+	BOOL ok = SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli));
+	CloseHandle(job);
+	m_jobSupported = (ok != FALSE);
+	return m_jobSupported;
+}
+#else
+bool EvaluatorCore::probeJobSupport() { m_jobSupported = true; return true; }
+#endif
 
 bool EvaluatorCore::ensureWrapper(int core, double cpuLimitMs, double wallLimitMs, size_t memLimitBytes, const QString &exeName, QString &output)
 {
@@ -329,7 +370,7 @@ void EvaluatorCore::runContestantProblem(const QString &baseDir, const QString &
 
     QString singleCompileOut;
     if (!compile(srcPath, flags, singleCompileOut, prob.name)) {
-        pr.srcFound = true; pr.verdict = JudgeVerdict::CE; compileOut += QString("  CE\n");
+        pr.srcFound = true; pr.verdict = JudgeVerdict::CE; compileOut += singleCompileOut + QString("  CE\n");
         completedTasks++; emit problemFinished(crName, prob.name); emit progressTick(completedTasks, totalTasks); return;
     }
 
@@ -391,6 +432,7 @@ void EvaluatorCore::runContestantProblem(const QString &baseDir, const QString &
     size_t memHardBytes = (limits.memLimitMB > 0) ? (size_t)((double)limits.memLimitMB * 1024.0 * 1024.0 * (limits.memHardScale > 0.0 ? limits.memHardScale : 1.0)) : 0;
 
     wrapperOk = ensureWrapper(coreIdx, localCpuLimitMs, wallLimitMs, memHardBytes, prob.name + ".exe", wrapperOut);
+    if (!wrapperOut.isEmpty()) m_lastWrapperOut = wrapperOut; // 记录 wrapper 编译输出 (供 detail.json 内嵌)
     
     if (!wrapperOk) {
         pr.verdict = JudgeVerdict::RUN_ERR; compileOut += QString("  wrapper 编译失败\n");
@@ -432,6 +474,17 @@ void EvaluatorCore::runContestantProblem(const QString &baseDir, const QString &
         r.score = (r.verdict == JudgeVerdict::AC) ? w : 0;
         pr.cases.append(r);
         
+        // ★ 记录系统: 逐点流式写 io/ (工作线程, 小写快)。预期输入从原始 .in 读取 (不 trimmed, 原样存档)。
+        if (m_record) {
+            myd::record::RecordCaseMeta cm;
+            cm.idx = r.index; cm.verdict = r.verdict; cm.cpuMs = r.cpuTimeMs; cm.ojMs = r.ojTimeMs;
+            cm.wallMs = r.wallTimeMs; cm.memMB = static_cast<double>(r.peakMemBytes) / 1048576.0;
+            cm.score = r.score; cm.weight = r.weight; cm.multiplier = r.multiplier;
+            cm.inputFile = r.inputFile;
+            QString inputText;
+            { QFile inF(testIns[ti]); if (inF.open(QIODevice::ReadOnly)) { inputText = inF.readAll(); inF.close(); } }
+            m_record->writeCase(crName, prob.name, cm, inputText, expectedText, actualText);
+        }
         emit caseFinished(crName, prob.name, ti, r.verdict, r.cpuTimeMs, r.ojTimeMs, r.wallTimeMs, 
             static_cast<double>(r.peakMemBytes) / 1048576.0, r.score, 
             r.inputFile, r.ansFile, r.expectedOutput, r.actualOutput);
@@ -443,7 +496,10 @@ void EvaluatorCore::runContestantProblem(const QString &baseDir, const QString &
     pr.verdict = (pr.acCount == pr.totalCount && pr.totalCount > 0) ? JudgeVerdict::AC : firstNonAc;
     computeProblemScore(pr);
     if (pr.scoreError) compileOut += QString("  %1: %2  [测试点编制错误]\n").arg(crName, JudgeVerdict::toString(pr.verdict));
-    else compileOut += QString("  %1: %2  得分 %3\n").arg(crName, JudgeVerdict::toString(pr.verdict)).arg(pr.score);
+    else if (pr.evenScore && pr.totalCount > 0)
+        compileOut += QString("  %1: %2  本题得分: %3/100 (均分, 每测试点 %4)\n").arg(crName).arg(JudgeVerdict::toString(pr.verdict)).arg(pr.score).arg(100.0 / (double)pr.totalCount, 0, 'f', 1);
+    else
+        compileOut += QString("  %1: %2  得分 %3\n").arg(crName, JudgeVerdict::toString(pr.verdict)).arg(pr.score);
     
     completedTasks++;
     emit problemFinished(crName, prob.name); 

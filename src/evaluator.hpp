@@ -6,8 +6,12 @@
 #include <QStringList>
 #include <QVector>
 #include <QTemporaryDir>
+#include <QFile>
 #include <functional>
 #include <cstddef>
+
+// 前置声明 (record.hpp 反向依赖本头, 此处不得包含, 避免循环)
+namespace myd { namespace record { class Session; } }
 
 namespace JudgeVerdict
 {
@@ -59,6 +63,8 @@ struct BatchProblemResult
 	int rawScoreSum = 0;
 	int score = 0;
 	bool scoreError = false;
+	// 得分口径: 无显式 *倍率(>1)/@权重(>0) 时为均分 (每测试点 = 100/测试点数), 由 computeProblemScore 置位
+	bool evenScore = false;
 	QVector<TestCaseResult> cases;
 };
 
@@ -82,6 +88,14 @@ class EvaluatorCore : public QObject
 	QString resolveCompiler();
 
 	bool compile(const QString &srcPath, const QString &flags, QString &output, const QString &outputBaseName = QString());
+
+	// ★ 记录系统接线 (GUI 拥有 Session, 核心仅写入; 详见 record.hpp 线程模型注释)
+	void setRecordSession(myd::record::Session *s) { m_record = s; }
+	// 探测 Job Object 是否可用 (主进程内试探, 容器策略下 SetInformationJobObject 会失败 → 降级)
+	bool probeJobSupport();
+	bool jobSupported() const { return m_jobSupported; }
+	// 最近一次 wrapper 编译输出 (记录 detail.json 内嵌用)
+	QString lastWrapperOut() const { return m_lastWrapperOut; }
 
 	// ★ 批量评测
 	bool batchEvaluate(const QString &baseDir, const QString &flags, int core, const JudgeLimits &limits,
@@ -120,6 +134,10 @@ class EvaluatorCore : public QObject
 	double m_wrapperWallLimitMs;
 	size_t m_wrapperMemLimitBytes;
 	QString m_wrapperExeName;
+	// Job Object 是否可用 (SetInformationJobObject 失败时置 false, 降级: TLE-WALL 保留, TLE-CPU/MLE 峰值近似)
+	bool m_jobSupported = true;
+	myd::record::Session *m_record = nullptr; // 记录会话 (GUI 拥有, 仅指针传递, 不析构)
+	QString m_lastWrapperOut;                  // 最近一次 wrapper 编译输出
 };
 
 Q_DECLARE_METATYPE(QVector<BatchContestantResult>)
