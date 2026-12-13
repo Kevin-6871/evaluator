@@ -14,7 +14,14 @@ $ToolchainDir        = "C:\Qt\6.11.2\msvc2022_64"    # 直接指定 Qt 工具链
 $BuildToolsRoot      = "C:\BuildTools"                # MSVC 构建工具根目录
 $ProjectFile         = "..\QT.pro"
 $ExeName             = "QT.exe"
-$ReleaseDirName      = "..\QT-rele"                  # 默认发布目录（相对工作目录）
+	$ReleaseDirName      = "..\QT-rele"                  # 默认发布目录（相对工作目录）
+	# libzstd.dll: 记录压缩依赖 (ZstdLoader 运行时动态加载, windeployqt 不随附, 需手动拷进发布目录)
+	$LibZStdName         = "libzstd.dll"
+	$LibZStdCandidates   = @(
+	    "E:\Appk\msys64\ucrt64\bin\libzstd.dll"                 # MSYS2 ucrt64 (当前实际所在)
+	    "E:\Appk\msys64\mingw64\bin\libzstd.dll"                # MSYS2 mingw64
+	    (Join-Path $ToolchainDir "bin\libzstd.dll")             # Qt 工具链随附 (若将来提供)
+	)
 # ==========================================================
 
 # 辅助函数
@@ -181,6 +188,14 @@ try {
                 }
             }
         }
+    }
+    # 复制 libzstd.dll 进发布目录 (ZstdLoader 优先从 applicationDirPath() 命中, 不再依赖用户 PATH)
+    $zstdSrc = $LibZStdCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if ($zstdSrc) {
+        Copy-Item -Path $zstdSrc -Destination (Join-Path $ReleaseDir $LibZStdName) -Force
+        Write-Host "[信息] 已复制 $zstdSrc -> $ReleaseDir\$LibZStdName" -ForegroundColor Cyan
+    } else {
+        Write-Host "[警告] 未找到 $LibZStdName (候选路径均不存在), 记录将不压缩为 .mbz" -ForegroundColor Yellow
     }
 } finally {
     Pop-Location
