@@ -15,6 +15,8 @@
 #include <QColor>
 #include <QPalette>
 #include <QProcess>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QDir>
 #include <QFileInfo>
 #include <QTextStream>
@@ -52,6 +54,7 @@
 #include <QScrollArea>
 #include <QSet>
 #include <QTabWidget>
+#include <memory>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -60,6 +63,8 @@
 #endif
 
 #include "md.hpp"
+#include "paths.hpp"
+#include "record.hpp"
 #include "evaluator.hpp"
 #include "difftool.hpp"
 
@@ -220,9 +225,11 @@ struct SettingsData {
 	double refFactor = 3.0; double tleHardScale = 1.5; double memHardScale = 1.5;
 	QString runHotkey = "F5"; QString browseHotkey = "Ctrl+O"; QString settingsHotkey = "Ctrl+,";
 	bool enableCardUI = true;
+	QString compilerPath; // 编译器 (g++) 路径; 空 = 走 PATH 探测, 找不到则评测时报错提示在此指定
 };
 
-static QString settingsPortablePath() { return QDir::currentPath() + "/mboj_config.json"; }
+// MSIX 容器内应用目录与当前目录均不可写, 便携配置改放数据根目录
+static QString settingsPortablePath() { return (myd::writableDataRoot().isEmpty() ? QDir::currentPath() : myd::writableDataRoot()) + "/mboj_config.json"; }
 static QString settingsAppDataPath() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mboj_config.json"; }
 
 static double settingsSavedAtOf(const QString &path) {
@@ -244,6 +251,7 @@ static SettingsData loadSettings() {
 	d.refFactor = o.value("refFactor").toDouble(3.0); d.tleHardScale = o.value("tleHardScale").toDouble(1.5); d.memHardScale = o.value("memHardScale").toDouble(1.5);
 	d.runHotkey = o.value("runHotkey").toString("F5"); d.browseHotkey = o.value("browseHotkey").toString("Ctrl+O"); d.settingsHotkey = o.value("settingsHotkey").toString("Ctrl+,");
 	d.enableCardUI = o.value("enableCardUI").toBool(true);
+	d.compilerPath = o.value("compilerPath").toString();
 	if (d.refFactor <= 0.0) d.refFactor = 3.0; if (d.tleHardScale <= 0.0) d.tleHardScale = 1.5; if (d.memHardScale <= 0.0) d.memHardScale = 1.5;
 	return d;
 }
@@ -253,6 +261,7 @@ static void saveSettings(const SettingsData &d) {
 	o["refFactor"] = d.refFactor; o["tleHardScale"] = d.tleHardScale; o["memHardScale"] = d.memHardScale;
 	o["runHotkey"] = d.runHotkey; o["browseHotkey"] = d.browseHotkey; o["settingsHotkey"] = d.settingsHotkey;
 	o["enableCardUI"] = d.enableCardUI;
+	o["compilerPath"] = d.compilerPath;
 	o["savedAt"] = (double)QDateTime::currentMSecsSinceEpoch();
 	const QByteArray ba = QJsonDocument(o).toJson(QJsonDocument::Indented);
 	bool primaryOk = false;
@@ -271,7 +280,7 @@ class SettingsDialog : public MicaDialog {
 		root->setSpacing(6);
 		
 		QHBoxLayout *body = new QHBoxLayout(); body->setSpacing(8);
-		m_navList = new QListWidget(this); m_navList->setFixedWidth(140); m_navList->addItem("评测参数"); m_navList->addItem("界面美化"); m_navList->addItem("热键"); 
+		m_navList = new QListWidget(this); m_navList->setFixedWidth(140); m_navList->addItem("评测参数"); m_navList->addItem("界面美化"); m_navList->addItem("热键"); m_navList->addItem("记录管理");
 		m_navList->setFrameShape(QFrame::NoFrame);
 		body->addWidget(m_navList);
 		
@@ -280,6 +289,15 @@ class SettingsDialog : public MicaDialog {
 		m_refFactorSpin = new QDoubleSpinBox(page1); m_refFactorSpin->setRange(0.1, 100.0); m_refFactorSpin->setDecimals(2); m_refFactorSpin->setValue(m_data->refFactor); f1->addRow("参考机因子 (IPC×GHz):", m_refFactorSpin);
 		m_tleHardSpin = new QDoubleSpinBox(page1); m_tleHardSpin->setRange(0.1, 10.0); m_tleHardSpin->setDecimals(2); m_tleHardSpin->setValue(m_data->tleHardScale); f1->addRow("TLE 硬线比例:", m_tleHardSpin);
 		m_memHardSpin = new QDoubleSpinBox(page1); m_memHardSpin->setRange(0.1, 10.0); m_memHardSpin->setDecimals(2); m_memHardSpin->setValue(m_data->memHardScale); f1->addRow("MEM 硬线比例:", m_memHardSpin);
+		// 编译器路径行: 输入框 + 浏览 (过滤 g++*.exe); 留空则评测时走 PATH 探测
+		m_compilerPathEdit = new QLineEdit(page1); m_compilerPathEdit->setText(m_data->compilerPath); m_compilerPathEdit->setPlaceholderText("留空 = 自动在 PATH 中查找 g++.exe");
+		QPushButton *compBrowseBtn = new QPushButton("浏览", page1);
+		connect(compBrowseBtn, &QPushButton::clicked, this, [this]() {
+			const QString file = QFileDialog::getOpenFileName(this, "选择 g++ 编译器", QCoreApplication::applicationDirPath(), "g++ (g++*.exe);;所有文件 (*.*)");
+			if (!file.isEmpty()) m_compilerPathEdit->setText(file);
+		});
+		QHBoxLayout *compRow = new QHBoxLayout(); compRow->addWidget(m_compilerPathEdit, 1); compRow->addWidget(compBrowseBtn);
+		f1->addRow("编译器路径:", compRow);
 		m_stack->addWidget(page1);
 		
 		QWidget *page2 = new QWidget(this); QFormLayout *f2 = new QFormLayout(page2); f2->setContentsMargins(8, 6, 8, 6);
@@ -293,6 +311,22 @@ class SettingsDialog : public MicaDialog {
 		m_browseHotEdit = new QKeySequenceEdit(page3); m_browseHotEdit->setKeySequence(QKeySequence(m_data->browseHotkey)); f3->addRow("浏览文件:", m_browseHotEdit);
 		m_settingsHotEdit = new QKeySequenceEdit(page3); m_settingsHotEdit->setKeySequence(QKeySequence(m_data->settingsHotkey)); f3->addRow("打开设置:", m_settingsHotEdit);
 		m_stack->addWidget(page3);
+
+		// 页面 4: 记录管理 (枚举 testresult/*, 删除/清除, 打开记录文件夹)
+		QWidget *page4 = new QWidget(this); QVBoxLayout *f4 = new QVBoxLayout(page4); f4->setContentsMargins(8, 6, 8, 6);
+		m_archiveList = new QListWidget(page4); m_archiveList->setFrameShape(QFrame::NoFrame);
+		f4->addWidget(m_archiveList, 1);
+		QHBoxLayout *archBtns = new QHBoxLayout();
+		QPushButton *delBtn = new QPushButton("删除选中", page4); delBtn->setMinimumWidth(80);
+		QPushButton *clearBtn = new QPushButton("清除全部", page4); clearBtn->setMinimumWidth(80);
+		QPushButton *openDirBtn = new QPushButton("打开记录文件夹", page4); openDirBtn->setMinimumWidth(120);
+		archBtns->addWidget(delBtn); archBtns->addWidget(clearBtn); archBtns->addStretch(); archBtns->addWidget(openDirBtn);
+		f4->addLayout(archBtns);
+		m_stack->addWidget(page4);
+		refreshArchiveList();
+		connect(delBtn, &QPushButton::clicked, this, [this]() { deleteSelectedArchive(); });
+		connect(clearBtn, &QPushButton::clicked, this, [this]() { clearAllArchivesConfirm(); });
+		connect(openDirBtn, &QPushButton::clicked, this, []() { const QString root = myd::record::testresultRoot(); if (!root.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(root)); });
 		
 		body->addWidget(m_stack, 1); root->addLayout(body);
 		
@@ -315,6 +349,7 @@ class SettingsDialog : public MicaDialog {
 			SettingsData d; m_refFactorSpin->setValue(d.refFactor); m_tleHardSpin->setValue(d.tleHardScale); m_memHardSpin->setValue(d.memHardScale);
 			m_runHotEdit->setKeySequence(QKeySequence(d.runHotkey)); m_browseHotEdit->setKeySequence(QKeySequence(d.browseHotkey)); m_settingsHotEdit->setKeySequence(QKeySequence(d.settingsHotkey));
 			m_enableCardUI->setChecked(d.enableCardUI);
+			m_compilerPathEdit->setText(d.compilerPath);
 		});
 		connect(saveBtn, &QPushButton::clicked, this, [this]() { commit(); done(QDialog::Accepted); });
 		connect(applyBtn, &QPushButton::clicked, this, [this]() { commit(); });
@@ -324,8 +359,39 @@ class SettingsDialog : public MicaDialog {
 		m_data->refFactor = m_refFactorSpin->value(); m_data->tleHardScale = m_tleHardSpin->value(); m_data->memHardScale = m_memHardSpin->value();
 		m_data->runHotkey = m_runHotEdit->keySequence().toString(); m_data->browseHotkey = m_browseHotEdit->keySequence().toString(); m_data->settingsHotkey = m_settingsHotEdit->keySequence().toString();
 		m_data->enableCardUI = m_enableCardUI->isChecked();
+		m_data->compilerPath = m_compilerPathEdit->text().trimmed();
 		if (m_data->runHotkey.isEmpty()) m_data->runHotkey = "F5"; if (m_data->browseHotkey.isEmpty()) m_data->browseHotkey = "Ctrl+O"; if (m_data->settingsHotkey.isEmpty()) m_data->settingsHotkey = "Ctrl+,";
 		saveSettings(*m_data);
+	}
+	// 记录管理: 刷新列表 (显示 名称 | 模式 | 状态), 每项存路径于 UserRole
+	void refreshArchiveList() {
+		if (!m_archiveList) return;
+		m_archiveList->clear();
+		const QVector<myd::record::ArchiveEntry> es = myd::record::enumerateArchives();
+		for (const myd::record::ArchiveEntry &e : es) {
+			QListWidgetItem *it = new QListWidgetItem(QStringLiteral("%1   [%2] %3").arg(e.name).arg(e.mode == "batch" ? "批量" : "普通").arg(e.status));
+			it->setData(Qt::UserRole, e.path);
+			m_archiveList->addItem(it);
+		}
+		if (m_archiveList->count() == 0) {
+			QListWidgetItem *none = new QListWidgetItem(QStringLiteral("(无记录)"));
+			none->setFlags(Qt::NoItemFlags);
+			m_archiveList->addItem(none);
+		}
+	}
+	void deleteSelectedArchive() {
+		QListWidgetItem *it = m_archiveList->currentItem();
+		if (!it || !(it->flags() & Qt::ItemIsEnabled)) return;
+		const QString path = it->data(Qt::UserRole).toString();
+		if (QMessageBox::question(this, "删除记录", QStringLiteral("确定删除记录 “%1” 吗?").arg(QFileInfo(path).fileName()), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+			if (myd::record::deleteArchive(path)) refreshArchiveList();
+		}
+	}
+	void clearAllArchivesConfirm() {
+		if (myd::record::enumerateArchives().isEmpty()) return;
+		if (QMessageBox::question(this, "清除全部记录", QStringLiteral("确定清除全部评测记录吗? 此操作不可撤销。"), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+			myd::record::clearAllArchives(); refreshArchiveList();
+		}
 	}
   protected:
 	void reject() override { *m_data = m_initialData; QDialog::reject(); }
@@ -335,6 +401,7 @@ class SettingsDialog : public MicaDialog {
 	QDoubleSpinBox *m_refFactorSpin, *m_tleHardSpin, *m_memHardSpin;
 	QKeySequenceEdit *m_runHotEdit, *m_browseHotEdit, *m_settingsHotEdit;
 	QCheckBox *m_enableCardUI;
+	QLineEdit *m_compilerPathEdit; QListWidget *m_archiveList;
 };
 
 class DiffWindow : public MicaDialog {
@@ -391,6 +458,18 @@ static bool hasExplicitScore(const BatchProblemResult &pr) {
 	return false;
 }
 
+// 是否均分口径 (无显式 *倍率(>1)/@权重(>0) 且有测试点): 每测试点 = 100/测试点数
+static bool isEvenScore(const BatchProblemResult &pr) { return pr.totalCount > 0 && !pr.scoreError && !hasExplicitScore(pr); }
+
+// 单测试点得分显示: 均分口径 → 100/N (一位小数, AC 才给分); 加权口径 → 整型 tc.score
+static QString caseScoreText(const BatchProblemResult &pr, const TestCaseResult &tc) {
+	if (isEvenScore(pr)) {
+		const double share = 100.0 / (double)pr.totalCount;
+		return (tc.verdict == JudgeVerdict::AC) ? QString::number(share, 'f', 1) : QStringLiteral("0.0");
+	}
+	return (tc.score > 0) ? QString::number(tc.score) : QString();
+}
+
 // 题目级摘要文本 (与详情树 refresh() 的展示逻辑保持一致)
 static QString problemSummaryCell(const BatchProblemResult &pr) {
 	bool isWJ = (pr.verdict == JudgeVerdict::OK && pr.totalCount == 0 && !pr.scoreError);
@@ -398,8 +477,10 @@ static QString problemSummaryCell(const BatchProblemResult &pr) {
 	if (isWJ) return "WJ";
 	if (pr.scoreError) return "测试点编制错误";
 	if (pr.verdict == JudgeVerdict::CE) return "CE";
-	// 未在用例名规定得分时不显示"· 分值"
-	return JudgeVerdict::toString(pr.verdict) + (hasExplicitScore(pr) ? " · " + QString::number(pr.score) : QString());
+	// 得分常显 (均分口径加 "均分" 标注, 加权口径加 "加权" 标注); 无测试点时不附得分
+	if (pr.totalCount == 0) return JudgeVerdict::toString(pr.verdict);
+	const QString scoreTag = isEvenScore(pr) ? QStringLiteral("均分") : QStringLiteral("加权");
+	return JudgeVerdict::toString(pr.verdict) + QStringLiteral(" · ") + QString::number(pr.score) + QStringLiteral(" (") + scoreTag + QStringLiteral(")");
 }
 
 // 生成自包含 HTML 报告 (浅色调、可打印、浏览器直接打开)
@@ -462,8 +543,9 @@ static QString buildHtmlReport(const QString &title, const QVector<BatchContesta
 		out += QString("<h2>选手: %1</h2>\n").arg(htmlEscape(cr.name));
 		if (!cr.found) { out += "<p class=\"dim\">目录不存在</p>\n"; continue; }
 		for (const BatchProblemResult &pr : cr.problems) {
-			const bool showScore = hasExplicitScore(pr); // 未在用例名规定得分时不显示"得分"列
+			const bool showScore = pr.totalCount > 0; // 得分常显 (均分口径不再隐藏), 无测试点才省列
 			const int cols = showScore ? 8 : 7;
+			const QString scoreHead = showScore ? QString("<th>得分%1</th>").arg(isEvenScore(pr) ? QStringLiteral(" (均分)") : QStringLiteral(" (加权)")) : QString();
 			if (pr.cases.isEmpty()) {
 				out += "<table>\n"
 					   + QString("<tr class=\"probline\"><td colspan=\"%1\">%2 — <span class=\"%3\">%4</span></td></tr>\n")
@@ -476,7 +558,7 @@ static QString buildHtmlReport(const QString &title, const QVector<BatchContesta
 						.arg(cols).arg(htmlEscape(pr.problemName)).arg(verdictCssClass(pr.verdict)).arg(htmlEscape(problemSummaryCell(pr)))
 						.arg(QString::number(pr.acCount)).arg(QString::number(pr.totalCount));
 			out += QString("<tr><th>测试点</th><th>输入文件</th><th>CPU(ms)</th><th>OJ(ms)</th><th>墙钟(ms)</th><th>内存(MB)</th><th>状态</th>%1</tr>\n")
-						.arg(showScore ? "<th>得分</th>" : QString());
+						.arg(scoreHead);
 			for (const TestCaseResult &tc : pr.cases) {
 				const QString vcls = verdictCssClass(tc.verdict);
 				out += QString("<tr><td>%1</td><td>%2</td><td class=\"num\">%3</td><td class=\"num\">%4</td><td class=\"num\">%5</td><td class=\"num\">%6</td><td class=\"%7\">%8</td>%9</tr>\n")
@@ -484,7 +566,7 @@ static QString buildHtmlReport(const QString &title, const QVector<BatchContesta
 							 QString::number(tc.cpuTimeMs, 'f', 1), QString::number(tc.ojTimeMs, 'f', 1),
 							 QString::number(tc.wallTimeMs, 'f', 1), QString::number(tc.peakMemBytes / 1048576.0, 'f', 1),
 							 vcls, verdictLabel(tc.verdict),
-							 showScore ? QString("<td class=\"num\">%1</td>").arg(tc.score > 0 ? QString::number(tc.score) : QString()) : QString());
+							 showScore ? QString("<td class=\"num\">%1</td>").arg(caseScoreText(pr, tc)) : QString());
 			}
 			out += "</table>\n";
 		}
@@ -497,7 +579,8 @@ static QString buildHtmlReport(const QString &title, const QVector<BatchContesta
 
 class BatchResultsDialog : public MicaDialog {
   public:
-	explicit BatchResultsDialog(const QString &title, const QVector<BatchContestantResult> &contestants, QWidget *parent = nullptr) : MicaDialog(parent), m_contestants(contestants) {
+	explicit BatchResultsDialog(const QString &title, const QVector<BatchContestantResult> &contestants, QWidget *parent = nullptr, const QString &recordDir = QString())
+		: MicaDialog(parent), m_contestants(contestants), m_recordDir(recordDir) {
 		setWindowTitle(title); setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint); setWindowModality(Qt::NonModal); setAttribute(Qt::WA_DeleteOnClose); resize(960, 620);
 		bool isDark = isSystemDarkMode();
 
@@ -505,10 +588,19 @@ class BatchResultsDialog : public MicaDialog {
 		// 顶栏: 进度/状态标签靠左, "导出" 按钮靠右 (右上角)
 		QHBoxLayout *topRow = new QHBoxLayout(); topRow->setContentsMargins(0, 0, 0, 0); topRow->setSpacing(4);
 		m_progressLabel = new QLabel(this);
-		m_exportBtn = new QPushButton("导出", this);
-		m_exportBtn->setToolTip("将当前评测详情导出为 HTML 报告文件");
+		// 复合导出按钮: 主点击 = 默认保存到记录目录 (result.html) 并定位高亮; 右侧下拉 = 另存到自定义位置
+		m_exportBtn = new QToolButton(this);
+		m_exportBtn->setText("导出");
+		m_exportBtn->setToolTip("主点击: 保存到记录目录并在文件资源管理器中定位; 下拉: 另存到自定义位置");
 		m_exportBtn->setMinimumWidth(70);
-		connect(m_exportBtn, &QPushButton::clicked, this, &BatchResultsDialog::exportReport);
+		m_exportBtn->setPopupMode(QToolButton::MenuButtonPopup);
+		QMenu *exportMenu = new QMenu(this);
+		QAction *asAct = exportMenu->addAction("另存到… (自定义位置)");
+		m_exportBtn->setMenu(exportMenu);
+		connect(m_exportBtn, &QToolButton::clicked, this, &BatchResultsDialog::saveToRecord);
+		connect(asAct, &QAction::triggered, this, &BatchResultsDialog::exportReport);
+		m_exportBtn->setEnabled(false); // 无记录目录时禁用主点击 (见 setRecordDir / refresh)
+		if (!m_recordDir.isEmpty()) m_exportBtn->setEnabled(true);
 		topRow->addWidget(m_progressLabel, 1); topRow->addWidget(m_exportBtn);
 		v->addLayout(topRow);
 
@@ -557,6 +649,8 @@ class BatchResultsDialog : public MicaDialog {
 
 	void setProgress(int completed, int total) { m_completedCases = completed; m_totalCases = total; updateProgressLabel(); }
 	void setProgressLabel(const QString &text) { if (m_progressLabel) m_progressLabel->setText(text); }
+	// 设置记录目录 (主窗在 record::begin 后调用, 使主点击导出可用)
+	void setRecordDir(const QString &dir) { m_recordDir = dir; m_exportBtn->setEnabled(!dir.isEmpty()); }
 
 	void refresh(const QVector<BatchContestantResult> &contestants) {
 		m_contestants = contestants; if (contestants.isEmpty()) return;
@@ -576,10 +670,11 @@ class BatchResultsDialog : public MicaDialog {
 				else if (pr.scoreError) { probText += ": " + JudgeVerdict::toString(pr.verdict) + " [测试点编制错误]"; probItem->setText(5, JudgeVerdict::toString(pr.verdict)); }
 				else if (pr.verdict == JudgeVerdict::CE) { probText += ": CE"; probItem->setText(5, "CE"); }
 				else {
-					const bool showScore = hasExplicitScore(pr); // 未在用例名规定得分时不显示得分
-					if (showScore) probText += QString(" (%1)").arg(pr.score);
+					// 得分常显 (均分口径加 "均分" 标注); 无测试点时不附
+					const bool even = isEvenScore(pr);
+					if (pr.totalCount > 0) probText += QString(" (%1)%2").arg(pr.score).arg(even ? " 均分" : "");
 					probItem->setText(5, JudgeVerdict::toString(pr.verdict));
-					probItem->setText(6, showScore ? QString::number(pr.score) : "");
+					probItem->setText(6, pr.totalCount > 0 ? QString::number(pr.score) : "");
 				}
 				probItem->setText(0, probText);
 				
@@ -608,8 +703,8 @@ class BatchResultsDialog : public MicaDialog {
 					caseItem->setText(3, QString("%1").arg(r.wallTimeMs, 0, 'f', 1));
 					caseItem->setText(4, QString("%1").arg(r.peakMemBytes / 1048576.0, 0, 'f', 1));
 					caseItem->setText(5, verdictLabel(r.verdict));
-					// 未在用例名规定得分时不显示逐点得分
-					caseItem->setText(6, hasExplicitScore(pr) ? (r.score > 0 ? QString::number(r.score) : "") : "");
+					// 逐点得分常显 (均分口径 = 100/N 小数; 加权口径 = 整型分值)
+					caseItem->setText(6, caseScoreText(pr, r));
 					QColor cSc = verdictColor(r.verdict, isDark);
 					caseItem->setForeground(5, cSc); caseItem->setForeground(6, cSc);
 					
@@ -620,23 +715,34 @@ class BatchResultsDialog : public MicaDialog {
 				}
 			}
 		}
-		// 无任何题目在用例名规定得分时, 整列隐藏"得分"
-		bool anyExplicit = false;
-		for (const BatchContestantResult &cr : contestants)
-			for (const BatchProblemResult &pr : cr.problems)
-				if (hasExplicitScore(pr)) { anyExplicit = true; break; }
-		if (anyExplicit) m_tree->showColumn(6); else m_tree->hideColumn(6);
+		// 得分列常显 (均分口径不再整列隐藏)
+		m_tree->showColumn(6);
 		updateProgressLabel();
 	}
 
   private:
 	void updateProgressLabel() { if (m_totalCases <= 0) m_progressLabel->setText(QStringLiteral("共 %1 位选手").arg(m_contestants.size())); else m_progressLabel->setText(QStringLiteral("已完整 %1/%2 测试点  |  共 %3 位选手").arg(m_completedCases).arg(m_totalCases).arg(m_contestants.size())); }
 
+	// 复合导出主点击: 生成 result.html 到记录目录, 并在文件资源管理器定位高亮 (已压缩时目录已删, 此入口不适用)
+	void saveToRecord() {
+		if (m_contestants.isEmpty()) { QMessageBox::information(this, "导出", "尚无评测内容可导出。"); return; }
+		if (m_recordDir.isEmpty()) { QMessageBox::information(this, "导出", "无关联记录目录, 请使用下拉菜单「另存到…」。"); return; }
+		const QString htmlPath = m_recordDir + "result.html";
+		QFile f(htmlPath);
+		if (!f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) { QMessageBox::critical(this, "导出", "无法写入记录目录:\n" + htmlPath); return; }
+		QTextStream ts(&f);
+		ts << buildHtmlReport(windowTitle(), m_contestants, m_progressLabel ? m_progressLabel->text() : QString());
+		f.close();
+		QProcess::startDetached(QStringLiteral("explorer.exe"), QStringList() << QStringLiteral("/select,") << QDir::toNativeSeparators(htmlPath));
+	}
+
 	// 导出当前详情 (m_contestants 为 refresh() 同步的最新快照, 评测中导出即为进行中的快照) 为 HTML 报告
 	void exportReport() {
 		if (m_contestants.isEmpty()) { QMessageBox::information(this, "导出", "尚无评测内容可导出。"); return; }
 		const QString defName = QStringLiteral("评测详情报告_") + QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss") + QStringLiteral(".html");
-		const QString chosen = QFileDialog::getSaveFileName(this, "导出 HTML 报告", QDir::currentPath() + "/" + defName, "HTML 报告 (*.html)");
+		// MSIX 容器内当前目录不可写, 导出默认目录改放数据根目录
+		const QString exportDir = myd::writableDataRoot().isEmpty() ? QDir::currentPath() : myd::writableDataRoot();
+		const QString chosen = QFileDialog::getSaveFileName(this, "导出 HTML 报告", exportDir + "/" + defName, "HTML 报告 (*.html)");
 		if (chosen.isEmpty()) return;
 		QFile f(chosen);
 		if (!f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
@@ -649,7 +755,140 @@ class BatchResultsDialog : public MicaDialog {
 		QMessageBox::information(this, "导出", "导出成功:\n" + chosen);
 	}
 
-	QVector<BatchContestantResult> m_contestants; QTreeWidget *m_tree; QLabel *m_progressLabel; QPushButton *m_exportBtn; int m_completedCases = 0; int m_totalCases = 0;
+	QVector<BatchContestantResult> m_contestants; QTreeWidget *m_tree; QLabel *m_progressLabel; QToolButton *m_exportBtn; QString m_recordDir; int m_completedCases = 0; int m_totalCases = 0;
+};
+
+// ==================== 存档管理 (枚举/打开/删除 testresult 记录与 .mbz 归档) ====================
+class ArchiveDialog : public MicaDialog {
+  public:
+	explicit ArchiveDialog(QWidget *parent = nullptr) : MicaDialog(parent) {
+		setWindowTitle(QStringLiteral("存档管理"));
+		setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint);
+		setWindowModality(Qt::NonModal);
+		setAttribute(Qt::WA_DeleteOnClose);
+		resize(620, 420);
+
+		QVBoxLayout *v = new QVBoxLayout(this); v->setContentsMargins(8, 8, 8, 8); v->setSpacing(6);
+		QLabel *tip = new QLabel(QStringLiteral("双击或「打开详情」调起评测详情; .mbz 会先解压到临时目录再重建。"), this);
+		v->addWidget(tip);
+		m_list = new QListWidget(this); m_list->setFrameShape(QFrame::NoFrame);
+		v->addWidget(m_list, 1);
+
+		QHBoxLayout *btns = new QHBoxLayout();
+		QPushButton *openDetail = new QPushButton("打开详情", this); openDetail->setMinimumWidth(90);
+		QPushButton *openReport = new QPushButton("打开报告", this); openReport->setMinimumWidth(90);
+		QPushButton *delBtn = new QPushButton("删除选中", this); delBtn->setMinimumWidth(90);
+		QPushButton *clearBtn = new QPushButton("清除全部", this); clearBtn->setMinimumWidth(90);
+		btns->addWidget(openDetail); btns->addWidget(openReport); btns->addStretch(); btns->addWidget(delBtn); btns->addWidget(clearBtn);
+		v->addLayout(btns);
+
+		refreshList();
+		connect(openDetail, &QPushButton::clicked, this, &ArchiveDialog::openSelectedDetail);
+		connect(openReport, &QPushButton::clicked, this, &ArchiveDialog::openSelectedReport);
+		connect(delBtn, &QPushButton::clicked, this, &ArchiveDialog::deleteSelected);
+		connect(clearBtn, &QPushButton::clicked, this, &ArchiveDialog::clearAll);
+		connect(m_list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *it) { Q_UNUSED(it); openSelectedDetail(); });
+	}
+
+  private:
+	void refreshList() {
+		m_list->clear();
+		const QVector<myd::record::ArchiveEntry> es = myd::record::enumerateArchives();
+		for (const myd::record::ArchiveEntry &e : es) {
+			QListWidgetItem *it = new QListWidgetItem(QStringLiteral("%1   [%2] %3").arg(e.name).arg(e.mode == "batch" ? "批量" : "普通").arg(e.status));
+			it->setData(Qt::UserRole, e.path);
+			it->setData(Qt::UserRole + 1, e.isMbz);
+			m_list->addItem(it);
+		}
+		if (m_list->count() == 0) {
+			QListWidgetItem *none = new QListWidgetItem(QStringLiteral("(无记录)"));
+			none->setFlags(Qt::NoItemFlags);
+			m_list->addItem(none);
+		}
+	}
+	QString selectedPath() {
+		QListWidgetItem *it = m_list->currentItem();
+		if (!it || !(it->flags() & Qt::ItemIsEnabled)) return QString();
+		return it->data(Qt::UserRole).toString();
+	}
+	void openSelectedDetail() {
+		const QString path = selectedPath();
+		if (path.isEmpty()) return;
+		const bool isMbz = m_list->currentItem()->data(Qt::UserRole + 1).toBool();
+		QString recordDir = path;
+		QString tempDir;
+		if (isMbz) {
+			recordDir = myd::record::openArchive(path, QStringLiteral("mboj_archive"));
+			if (recordDir.isEmpty()) { QMessageBox::warning(this, "打开归档", "归档损坏或缺少 zstd, 无法解压。"); return; }
+			tempDir = QFileInfo(recordDir).absolutePath();
+		}
+		const QVector<BatchContestantResult> results = myd::record::loadDetail(recordDir);
+		if (results.isEmpty()) {
+			if (!tempDir.isEmpty()) QDir(tempDir).removeRecursively();
+			QMessageBox::information(this, "打开详情", "该记录无可重建的评测详情 (detail.json 缺失或为空)。");
+			return;
+		}
+		BatchResultsDialog *dlg = new BatchResultsDialog(QStringLiteral("评测详情 (存档)"), results, this, recordDir);
+		// 解压目录供"打开报告"用; 详情窗关闭后清理
+		connect(dlg, &QObject::destroyed, this, [tempDir]() { if (!tempDir.isEmpty()) QDir(tempDir).removeRecursively(); });
+		dlg->show();
+	}
+	void openSelectedReport() {
+		const QString path = selectedPath();
+		if (path.isEmpty()) return;
+		const bool isMbz = m_list->currentItem()->data(Qt::UserRole + 1).toBool();
+		// .mbz: 并排 <base>.result.html; 未压缩目录: <dir>/result.html
+		QString report;
+		if (isMbz) report = path.left(path.size() - 4) + ".result.html";
+		else report = path + "result.html";
+		if (!QFileInfo::exists(report)) { QMessageBox::information(this, "打开报告", "该记录未导出过 HTML 报告。"); return; }
+		QDesktopServices::openUrl(QUrl::fromLocalFile(report));
+	}
+	void deleteSelected() {
+		const QString path = selectedPath();
+		if (path.isEmpty()) return;
+		if (QMessageBox::question(this, "删除记录", QStringLiteral("确定删除记录 “%1” 吗?").arg(QFileInfo(path).fileName()), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+			myd::record::deleteArchive(path); // 内部同步删除 .mbz 的并排 result.html
+			refreshList();
+		}
+	}
+	void clearAll() {
+		if (myd::record::enumerateArchives().isEmpty()) return;
+		if (QMessageBox::question(this, "清除全部记录", QStringLiteral("确定清除全部评测记录吗? 此操作不可撤销。"), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+			myd::record::clearAllArchives();
+			refreshList();
+		}
+	}
+
+	QListWidget *m_list;
+};
+
+// ==================== 记录收尾 worker (独立 QThread, 不阻塞 batchFinished) ====================
+// 在 GUI 线程收到 batchFinished 后由 MicaWindow 创建并 moveToThread; run() 在工作线程执行
+// record::finish (落定数据文件) + record::compressToMbz (zstd 压缩), 结果存入成员,
+// 经 QThread::finished (GUI 线程) 读回。纯 QObject, 无 Q_OBJECT, 避免新增 moc 目标。
+class RecordCompressor : public QObject {
+  public:
+	RecordCompressor(myd::record::Session *s, const QVector<BatchContestantResult> &results,
+					 const QString &compileOut, const QString &wrapperOut)
+		: m_s(s), m_results(results), m_compileOut(compileOut), m_wrapperOut(wrapperOut) {}
+	void run() {
+		if (!m_s) { m_compressedOk = false; QThread::currentThread()->quit(); return; }
+		myd::record::finish(*m_s, m_results, m_compileOut, m_wrapperOut);
+		m_archive = myd::record::compressToMbz(*m_s);
+		m_recordDir = m_s->root();
+		m_compressedOk = !m_archive.isEmpty();
+		QThread::currentThread()->quit();
+	}
+	QString recordDir() const { return m_recordDir; }
+	QString archive() const { return m_archive; }
+	bool compressedOk() const { return m_compressedOk; }
+  private:
+	myd::record::Session *m_s = nullptr;
+	QVector<BatchContestantResult> m_results;
+	QString m_compileOut, m_wrapperOut;
+	QString m_recordDir, m_archive;
+	bool m_compressedOk = false;
 };
 
 class MicaWindow : public QMainWindow {
@@ -709,6 +948,8 @@ class MicaWindow : public QMainWindow {
 		QLabel *refLabel = new QLabel("参考机因子:", this); m_refFactorEdit = new CustomLineEdit(this); m_refFactorEdit->setText("3"); m_refFactorEdit->setFixedWidth(48);
 		m_calibBtn = new QPushButton("重新校准", this); connect(m_calibBtn, &QPushButton::clicked, this, [this]() { refreshCalibration(); });
 		m_detailBtn = new QPushButton("评测详情", this); connect(m_detailBtn, &QPushButton::clicked, this, [this]() { openDetails(); });
+		m_archiveBtn = new QPushButton("存档管理", this); m_archiveBtn->setToolTip("管理评测记录 (testresult/) 与 .mbz 归档");
+		connect(m_archiveBtn, &QPushButton::clicked, this, [this]() { openArchiveDialog(); });
 		limitLayout->addWidget(limitLabel); limitLayout->addWidget(m_ojLimitEdit); limitLayout->addWidget(memLabel); limitLayout->addWidget(m_memLimitEdit); limitLayout->addWidget(refLabel); limitLayout->addWidget(m_refFactorEdit); limitLayout->addStretch();
 
 		m_batchFolderContainer = new QWidget(this); m_batchFolderRow = new QHBoxLayout(m_batchFolderContainer); m_batchFolderRow->setContentsMargins(0, 0, 0, 0); m_batchFolderRow->setSpacing(4);
@@ -735,14 +976,16 @@ class MicaWindow : public QMainWindow {
 		m_runBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		m_browseBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		m_detailBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+		m_archiveBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		m_batchBrowseBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
 		m_modeCombo->setMinimumWidth(120);
 		m_calibBtn->setMinimumWidth(90);
 		m_settingsBtn->setMinimumWidth(70);
 		m_runBtn->setMinimumWidth(90);
+		m_archiveBtn->setMinimumWidth(90);
 
-		buttonRow->addWidget(m_modeCombo); buttonRow->addWidget(m_calibBtn); buttonRow->addWidget(m_settingsBtn); buttonRow->addWidget(m_runBtn);
+		buttonRow->addWidget(m_modeCombo); buttonRow->addWidget(m_calibBtn); buttonRow->addWidget(m_settingsBtn); buttonRow->addWidget(m_runBtn); buttonRow->addWidget(m_archiveBtn);
 		cardLayout->addLayout(buttonRow); mainLayout->addWidget(m_cardWidget);
 
 		QString exeDir = QCoreApplication::applicationDirPath(); m_core = new EvaluatorCore(exeDir);
@@ -753,11 +996,17 @@ class MicaWindow : public QMainWindow {
 		if (m_batchResultsDialog) m_batchResultsDialog->deleteLater(); 
 		if (m_singleThread) { m_singleThread->quit(); m_singleThread->wait(); delete m_singleThread; }
 		if (m_batchThread) { m_batchThread->quit(); m_batchThread->wait(); delete m_batchThread; }
-		if (m_logFile) { m_logFile->close(); delete m_logFile; m_logFile = nullptr; } 
+		// 收尾压缩 worker 与记录会话/双日志
+		if (m_recordCompressorThread) { m_recordCompressorThread->quit(); m_recordCompressorThread->wait(3000); delete m_recordCompressorThread; m_recordCompressorThread = nullptr; }
+		if (m_recordCompressor) { delete m_recordCompressor; m_recordCompressor = nullptr; }
+		closeRecordLogs();
+		m_recordSession.reset();
 		delete m_core; 
 	}
 
-	void initLog() { if (m_logFile) { m_logFile->close(); delete m_logFile; m_logFile = nullptr; } QString workDir = QCoreApplication::applicationDirPath() + "/evaluator_work_" + QString::number(QRandomGenerator::global()->bounded(1000000, 9999999)); QDir().mkpath(workDir); m_logFilePath = workDir + "/record.log"; m_logFile = new QFile(m_logFilePath); if (!m_logFile->open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Append)) { delete m_logFile; m_logFile = nullptr; } }
+	// 日志改由记录系统 (openRecordLogs/closeRecordLogs) 在每次评测时落到记录目录的 base.log/detail.log;
+	// 旧的 evaluator_work/record.log 机制弃用, 此处保留空实现以兼容构造调用。
+	void initLog() {}
 
   protected:
 	bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override {
@@ -790,7 +1039,12 @@ class MicaWindow : public QMainWindow {
 
 	QThread *m_singleThread = nullptr; EvaluatorCore *m_singleCore = nullptr;
 	QThread *m_batchThread = nullptr; EvaluatorCore *m_batchCore = nullptr; 
-	QString m_logFilePath; QFile *m_logFile = nullptr;
+	EvaluatorCore *m_activeCore = nullptr; // 当前评测所用的核心 (取 lastWrapperOut 用)
+	// 记录系统: 会话 (GUI 拥有) + 双日志文件 (GUI 独占写) + 收尾 worker
+	std::unique_ptr<myd::record::Session> m_recordSession;
+	QFile *m_baseLogFile = nullptr; QFile *m_detailLogFile = nullptr;
+	RecordCompressor *m_recordCompressor = nullptr; QThread *m_recordCompressorThread = nullptr;
+	QPushButton *m_archiveBtn = nullptr;
 
 	void updateBatchRunBtnState() { m_runBtn->setEnabled(!m_batchBaseDir.isEmpty() && m_batchMode); }
 	void refreshCalibration() {
@@ -874,6 +1128,67 @@ class MicaWindow : public QMainWindow {
 		else { m_runBtn->setText("开始评测"); m_runBtn->setEnabled(!m_currentSource.isEmpty()); m_srcLabel->setVisible(true); m_filePathEdit->setVisible(true); m_browseBtn->setVisible(true); m_batchFolderContainer->setVisible(batch); appendBriefOutput("切换到普通模式\n"); }
 	}
 
+	// ==================== 记录系统 (会话 + 双日志 + 收尾 worker) ====================
+	// 建记录会话并注入核心/双日志 (在 GUI 线程、moveToThread 之前调用)
+	void setupRecord(myd::record::Mode mode, const QString &testName, const QString &sourceDir, const QStringList &contestants, const QString &flags, EvaluatorCore *core) {
+		// 收尾上一场的压缩 worker (避免 use-after-free), 再释放旧会话
+		if (m_recordCompressorThread) { m_recordCompressorThread->quit(); m_recordCompressorThread->wait(5000); delete m_recordCompressorThread; m_recordCompressorThread = nullptr; }
+		if (m_recordCompressor) { delete m_recordCompressor; m_recordCompressor = nullptr; }
+		m_recordSession.reset();
+		closeRecordLogs();
+
+		core->setCompilerPath(m_settings.compilerPath);
+		const bool jobOk = core->probeJobSupport();
+		const double sf = myd::OJTimer::getInstance().getSpeedFactor();
+		m_recordSession = std::make_unique<myd::record::Session>(
+			myd::record::begin(mode, testName, sourceDir, contestants, QStringLiteral("g++"), sf, jobOk, flags));
+		core->setRecordSession(m_recordSession.get());
+		openRecordLogs(m_recordSession->root());
+		appendBriefOutput(QString("记录开始 | 模式: %1 | 测试名: %2\n").arg(mode == myd::record::Mode::Batch ? "批量" : "普通").arg(m_recordSession->meta().testName));
+		if (!jobOk)
+			appendFullLog("[提示] Job 对象不可用 (降级): TLE-CPU/MLE 峰值为 GetProcessMemoryInfo 近似值, TLE-WALL 保留\n");
+	}
+
+	// 打开记录目录内双日志 (GUI 独占写): base.log=关键事件, detail.log=事无巨细 (均 Truncate 新记录)
+	void openRecordLogs(const QString &recordRoot) {
+		if (recordRoot.isEmpty()) return;
+		if (m_baseLogFile) { m_baseLogFile->close(); delete m_baseLogFile; m_baseLogFile = nullptr; }
+		if (m_detailLogFile) { m_detailLogFile->close(); delete m_detailLogFile; m_detailLogFile = nullptr; }
+		m_baseLogFile = new QFile(recordRoot + "base.log");
+		m_baseLogFile->open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate);
+		m_detailLogFile = new QFile(recordRoot + "detail.log");
+		m_detailLogFile->open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate);
+	}
+	void closeRecordLogs() {
+		if (m_baseLogFile) { m_baseLogFile->close(); delete m_baseLogFile; m_baseLogFile = nullptr; }
+		if (m_detailLogFile) { m_detailLogFile->close(); delete m_detailLogFile; m_detailLogFile = nullptr; }
+	}
+
+	// 收尾 worker 完成 (GUI 线程): 记"记录已存档/未压缩"日志行, 写双日志收尾行, 释放会话
+	void onRecordReady(const QString &recordDir, const QString &archivePath, bool compressedOk) {
+		appendBriefOutput(compressedOk ? QString("记录已存档: %1\n").arg(archivePath) : QString("记录未压缩 (缺 zstd, 保留原目录): %1\n").arg(recordDir));
+		if (m_detailLogFile && m_detailLogFile->isOpen())
+		{
+			QTextStream ts(m_detailLogFile);
+			ts << "[" << QDateTime::currentDateTime().toString("HH:mm:ss.zzz") << "] 记录结束 | 存档: " << (compressedOk ? archivePath : "(未压缩)") << "\n";
+			ts.flush();
+		}
+		if (m_baseLogFile && m_baseLogFile->isOpen())
+		{
+			QTextStream ts(m_baseLogFile);
+			ts << "记录结束 | " << QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss") << " | " << (compressedOk ? "已压缩" : "未压缩") << "\n";
+			ts.flush();
+		}
+		closeRecordLogs();
+		m_recordSession.reset();
+	}
+
+	// 打开存档管理对话框
+	void openArchiveDialog() {
+		ArchiveDialog *dlg = new ArchiveDialog(this);
+		dlg->show();
+	}
+
 	void startSingleEval() {
 		if (m_currentSource.isEmpty()) return;
 		QString flags = m_flagsEdit->text(); if (flags.isEmpty()) flags = "-std=c++17 -O2 -Wall";
@@ -898,17 +1213,20 @@ class MicaWindow : public QMainWindow {
 		m_batchResults.append(cr);
 		m_batchWorkResults = m_batchResults;
 
-		if (m_batchResultsDialog) { m_batchResultsDialog->close(); m_batchResultsDialog = nullptr; }
-		m_batchResultsDialog = new BatchResultsDialog("评测详情 - " + p.name, m_batchWorkResults, this);
-		connect(m_batchResultsDialog, &BatchResultsDialog::destroyed, this, [this]() { m_batchResultsDialog = nullptr; });
-		m_batchResultsDialog->show();
-
 		if (m_singleThread) { m_singleThread->quit(); m_singleThread->wait(); delete m_singleThread; m_singleThread = nullptr; }
 		if (m_singleCore) { m_singleCore->deleteLater(); m_singleCore = nullptr; }
 		
 		m_singleThread = new QThread(this);
 		m_singleCore = new EvaluatorCore(QCoreApplication::applicationDirPath());
+		// 记录系统: 建会话 + 注入核心 + 开双日志 (在 moveToThread 前, GUI 线程完成)
+		setupRecord(myd::record::Mode::Single, p.name, QFileInfo(m_currentSource).absolutePath(), QStringList(), flags, m_singleCore);
+		m_activeCore = m_singleCore;
 		m_singleCore->moveToThread(m_singleThread);
+
+		if (m_batchResultsDialog) { m_batchResultsDialog->close(); m_batchResultsDialog = nullptr; }
+		m_batchResultsDialog = new BatchResultsDialog("评测详情 - " + p.name, m_batchWorkResults, this, m_recordSession ? m_recordSession->root() : QString());
+		connect(m_batchResultsDialog, &BatchResultsDialog::destroyed, this, [this]() { m_batchResultsDialog = nullptr; });
+		m_batchResultsDialog->show();
 		
 		connect(m_singleThread, &QThread::finished, m_singleCore, &QObject::deleteLater);
 		connect(m_singleThread, &QThread::started, m_singleCore, [this, core, limits, flags]() {
@@ -942,7 +1260,20 @@ class MicaWindow : public QMainWindow {
 
 		if (m_batchThread) { m_batchThread->quit(); m_batchThread->wait(); delete m_batchThread; m_batchThread = nullptr; }
 		if (m_batchCore) { m_batchCore->deleteLater(); m_batchCore = nullptr; }
-		m_batchThread = new QThread(this); m_batchCore = new EvaluatorCore(QCoreApplication::applicationDirPath()); m_batchCore->moveToThread(m_batchThread);
+		m_batchThread = new QThread(this); m_batchCore = new EvaluatorCore(QCoreApplication::applicationDirPath());
+
+		// 记录系统: 批量会话 + 整拷各选手源目录 (moveToThread 前, GUI 线程完成)
+		QStringList contestantNames;
+		{ QDir base(m_batchBaseDir); const QStringList dirs = base.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+		  for (const QString &dn : dirs) if (dn.compare("test", Qt::CaseInsensitive) != 0) contestantNames.append(dn); }
+		setupRecord(myd::record::Mode::Batch, QString(), QString(), contestantNames, flags, m_batchCore);
+		if (m_recordSession) {
+			QDir base(m_batchBaseDir);
+			for (const QString &dn : contestantNames)
+				myd::record::copyContestantSource(*m_recordSession, dn, base.absoluteFilePath(dn));
+		}
+		m_activeCore = m_batchCore;
+		m_batchCore->moveToThread(m_batchThread);
 
 		connect(m_batchThread, &QThread::finished, m_batchCore, &QObject::deleteLater);
 		connect(m_batchThread, &QThread::started, m_batchCore, [this, core, limits]() {
@@ -961,7 +1292,7 @@ class MicaWindow : public QMainWindow {
 		  for (const QString &dirName : dirs) { if (dirName.compare("test", Qt::CaseInsensitive) == 0) continue; BatchContestantResult cr; cr.dirPath = m_batchBaseDir + "/" + dirName; cr.name = dirName; cr.found = true; cr.problems.resize(m_batchProblems.size()); for (int i = 0; i < m_batchProblems.size(); ++i) { cr.problems[i].problemName = m_batchProblems[i].name; cr.problems[i].srcFound = true; cr.problems[i].verdict = JudgeVerdict::OK; cr.problems[i].totalCount = 0; } m_batchWorkResults.append(cr); } }
 		
 		if (m_batchResultsDialog) { m_batchResultsDialog->close(); m_batchResultsDialog = nullptr; }
-		m_batchResultsDialog = new BatchResultsDialog("批量评测详情", m_batchWorkResults, this);
+		m_batchResultsDialog = new BatchResultsDialog("批量评测详情", m_batchWorkResults, this, m_recordSession ? m_recordSession->root() : QString());
 		connect(m_batchResultsDialog, &BatchResultsDialog::destroyed, this, [this]() { m_batchResultsDialog = nullptr; });
 		m_batchResultsDialog->show();
 
@@ -969,6 +1300,7 @@ class MicaWindow : public QMainWindow {
 	}
 
 	void onCaseFinished(const QString &contestantName, const QString &problemName, int caseIndex, int verdict, double cpuMs, double ojMs, double wallMs, double memMB, int score, const QString &inputFile, const QString &ansFile, const QString &expected, const QString &actual) {
+		QString scoreText; // 逐点得分显示 (均分=100/N 一位小数; 加权=整型), 命中 pr 后计算
 		for (int ci = 0; ci < (int)m_batchWorkResults.size(); ++ci) {
 			if (m_batchWorkResults[ci].name != contestantName) continue;
 			auto &cr = m_batchWorkResults[ci];
@@ -995,19 +1327,26 @@ class MicaWindow : public QMainWindow {
 				pr.totalWeightedScore += w;
 				if (r.verdict == JudgeVerdict::AC) pr.rawScoreSum += w;
 				if (pr.totalWeightedScore > 0) pr.score = qRound((double)pr.rawScoreSum * 100.0 / pr.totalWeightedScore);
+				// 逐点得分显示文本 (均分口径 = 100/N 一位小数, 加权口径 = 整型分值)
+				if (isEvenScore(pr)) {
+					const double share = pr.totalCount > 0 ? 100.0 / (double)pr.totalCount : 0.0;
+					scoreText = (verdict == JudgeVerdict::AC) ? QString::number(share, 'f', 1) : QStringLiteral("0.0");
+				} else {
+					scoreText = (score > 0) ? QString::number(score) : QString();
+				}
 				
 				goto case_done;
 			}
 		}
 	case_done:
-		appendBriefOutput(QString("%1 %2 T%3:%4\n").arg(contestantName).arg(problemName).arg(caseIndex+1).arg(JudgeVerdict::toString(verdict)));
+		appendBriefOutput(QString("%1 %2 T%3: %4 | 得分: %5 | OJ: %6ms\n").arg(contestantName).arg(problemName).arg(caseIndex+1).arg(JudgeVerdict::toString(verdict)).arg(scoreText).arg(ojMs, 0, 'f', 1));
 		// [实时] 标记: 本行在测试点完成的瞬间打印 (任意判定 AC/WA/TLE/MLE/RE 均如此),
 		// 时间戳用于核对"判定随测试点到达即时传输, 而非评测结束才显示"
 		appendFullLog(QString("[实时 %1] %2 测试点 %3 → %4 | CPU: %5ms | 墙钟: %6ms | 内存: %7MB | 得分: %8\n")
 			.arg(QDateTime::currentDateTime().toString("HH:mm:ss.zzz"))
 			.arg(contestantName, problemName)
 			.arg(caseIndex+1).arg(JudgeVerdict::toString(verdict))
-			.arg(cpuMs, 0, 'f', 1).arg(wallMs, 0, 'f', 1).arg(memMB, 0, 'f', 1).arg(score));
+			.arg(cpuMs, 0, 'f', 1).arg(wallMs, 0, 'f', 1).arg(memMB, 0, 'f', 1).arg(scoreText));
 		if (m_batchResultsDialog) m_batchResultsDialog->refresh(m_batchWorkResults);
 	}
 
@@ -1031,19 +1370,39 @@ class MicaWindow : public QMainWindow {
 		if (m_batchResultsDialog) { m_batchResultsDialog->refresh(m_batchResults); m_batchResultsDialog->setProgressLabel(QStringLiteral("评测完成 ✓")); }
 		else { m_batchResultsDialog = new BatchResultsDialog("评测详情", m_batchResults, this); connect(m_batchResultsDialog, &BatchResultsDialog::destroyed, this, [this]() { m_batchResultsDialog = nullptr; }); m_batchResultsDialog->show(); }
 		m_runBtn->setEnabled(!m_batchBaseDir.isEmpty() || !m_currentSource.isEmpty());
+
+		// 收尾: 独立 QThread worker 做 record::finish + compressToMbz (不阻塞详情弹窗)
+		if (m_recordSession) {
+			const QString wrapperOut = m_activeCore ? m_activeCore->lastWrapperOut() : QString();
+			m_recordCompressor = new RecordCompressor(m_recordSession.get(), results, output, wrapperOut);
+			m_recordCompressorThread = new QThread(this);
+			m_recordCompressor->moveToThread(m_recordCompressorThread);
+			connect(m_recordCompressorThread, &QThread::started, m_recordCompressor, [this]() { if (m_recordCompressor) m_recordCompressor->run(); });
+			connect(m_recordCompressorThread, &QThread::finished, this, [this]() {
+				if (m_recordCompressor) {
+					onRecordReady(m_recordCompressor->recordDir(), m_recordCompressor->archive(), m_recordCompressor->compressedOk());
+					delete m_recordCompressor; m_recordCompressor = nullptr;
+				}
+				m_recordCompressorThread->deleteLater(); m_recordCompressorThread = nullptr;
+			});
+			m_recordCompressorThread->start();
+		}
 	}
 
 	void appendBriefOutput(const QString &text) {
 		m_briefLog->moveCursor(QTextCursor::End);
 		m_briefLog->insertPlainText(text);
 		m_briefLog->moveCursor(QTextCursor::End);
+		// 双日志: 关键事件同步落 base.log (记录目录内)
+		if (m_baseLogFile && m_baseLogFile->isOpen()) { QTextStream out(m_baseLogFile); out << text; out.flush(); }
 	}
 	
 	void appendFullLog(const QString &text) {
 		m_fullLog->moveCursor(QTextCursor::End);
 		m_fullLog->insertPlainText(text);
 		m_fullLog->moveCursor(QTextCursor::End);
-		if (m_logFile && m_logFile->isOpen()) { QTextStream out(m_logFile); out << text; out.flush(); }
+		// 双日志: 事无巨细同步落 detail.log (记录目录内)
+		if (m_detailLogFile && m_detailLogFile->isOpen()) { QTextStream out(m_detailLogFile); out << text; out.flush(); }
 	}
 
 	void enableMica() {
