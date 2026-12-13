@@ -372,6 +372,13 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 			f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
 			f.close();
 		}
+		else {
+			QFile df(s.m_root + "detail.log");
+				if (df.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+					df.write("finish failed: detail.json not written\n");
+					df.close();
+			}
+		}
 	}
 
 	// ranking.md (批量模式: 排名简表, 头部)
