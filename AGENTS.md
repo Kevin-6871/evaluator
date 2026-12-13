@@ -10,16 +10,18 @@
 
 ## 目录与文件职责
 
-| 路径                   | 职责                                                                                                                                      |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.cpp`       | 全部 GUI：CustomLineEdit / CardWidget / SettingsDialog（设置子窗）/ DiffWindow（差异窗口）/ CaseListDialog（测试点列表）/ BatchResultsDialog（批量详情，顶栏右上角「导出」按钮生成自包含 HTML 报告：汇总矩阵 + 分选手明细，浅色调，`buildHtmlReport` 为文件级静态函数）/ MicaWindow（主窗，Mica + 半透卡片）、热键、设置持久化 |
-| `src/evaluator.cpp/.hpp` | 编译/运行/判题核心（评价与 GUI 完全解耦）；`TestCaseResult` 含 `expectedOutput/actualOutput`（供差异比较）；通过 Qt 信号向 GUI 推送结果（LemonLime 风格） |
-| `src/md.cpp/.hpp`    | `myd::OJTimer` 校准、CPU/内存计时、速度因子（校准实测 = 专用高优先级线程 + 绑核(未指定时默认核 0) + QPC 高分辨口径 + 机器级预热 + 多时长中位数；`GetThreadTimes` 节拍口径仅兜底；`OJTimerResult.highResTiming` 标记实际口径） |
-| `src/difftool.cpp/.hpp` | 按词 LCS 差异算法（`difftool::computeDiff`），纯 QtCore 可单测                                                                                       |
-| `TODO.txt`           | 用户用于记录自己的想法，**与任何会话无关**，也不要读取或遵循                                                                                                        |
-| `QT.pro`             | qmake 工程文件（SOURCES/HEADERS 同步维护）                                                                                                        |
-| `agent-use/`         | **git 忽略**的开发工作区：独立 selftest 工具、单测、日志、临时产物                                                                                              |
-| `rele/`              | **git 忽略**的发布暂存目录（windeployqt 产物）                                                                                                       |
+| 路径                       | 职责                                                                                                                                                                                                                                     |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.cpp`           | 全部 GUI：CustomLineEdit / CardWidget / SettingsDialog（设置子窗）/ DiffWindow（差异窗口）/ CaseListDialog（测试点列表）/ BatchResultsDialog（批量详情，顶栏右上角「导出」按钮生成自包含 HTML 报告：汇总矩阵 + 分选手明细，浅色调，`buildHtmlReport` 为文件级静态函数）/ MicaWindow（主窗，Mica + 半透卡片）、热键、设置持久化 |
+| `src/evaluator.cpp/.hpp` | 编译/运行/判题核心（评价与 GUI 完全解耦）；`TestCaseResult` 含 `expectedOutput/actualOutput`（供差异比较）；通过 Qt 信号向 GUI 推送结果（LemonLime 风格）                                                                                                                      |
+| `src/md.cpp/.hpp`        | `myd::OJTimer` 校准、CPU/内存计时、速度因子（校准实测 = 专用高优先级线程 + 绑核(未指定时默认核 0) + QPC 高分辨口径 + 机器级预热 + 多时长中位数；`GetThreadTimes` 节拍口径仅兜底；`OJTimerResult.highResTiming` 标记实际口径）                                                                            |
+| `src/difftool.cpp/.hpp`  | 按词 LCS 差异算法（`difftool::computeDiff`），纯 QtCore 可单测                                                                                                                                                                                      |
+| `TODO.txt`               | 用户用于记录自己的想法，**与任何会话无关**，也不要读取或遵循                                                                                                                                                                                                       |
+| `QT.pro`                 | qmake 工程文件（SOURCES/HEADERS 同步维护）                                                                                                                                                                                                       |
+| `agent-use/`             | **git 忽略**的开发工作区：独立 selftest 工具、单测、日志、临时产物
+| msix/                | **MSIX 打包**：AppxManifest.xml + Qt6 package.xml + 图标 Assets/ + 一键 uild-msix.ps1（产物 out/MB.Evaluator.msix，git 忽略） |
+| src/paths.hpp        | MSIX 可写路径统一入口 myd::writableDataRoot()（容器内重定向 %LOCALAPPDATA%\<appId>，非打包保持原行为） |                                                                                                                                                                                             |
+| `rele/`                  | **git 忽略**的发布暂存目录（windeployqt 产物）                                                                                                                                                                                                      |
 
 ## 构建
 
@@ -28,12 +30,15 @@
 使用项目根目录的 `rele-build.ps1` 脚本，通过 PowerShell 7（`pwsh`）执行。
 
 **必需参数：**
+
 - `-OutputDir <绝对路径>` 显式指定发布目录（必须为绝对路径）。
 
 **可选参数：**
+
 - `-VerboseLog` 开启详细日志（显示外部命令输出，便于排查问题）。
 
 **命令示例：**
+
 ```powershell
 # 基本用法（必须指定输出目录）
 pwsh -Command "cd c:\Users\shaog\Desktop\mycpp\QT; .\rele-build.ps1 -OutputDir 'c:\Users\shaog\Desktop\mycpp\QT-rele'"
@@ -43,11 +48,13 @@ pwsh -Command "cd c:\Users\shaog\Desktop\mycpp\QT; .\rele-build.ps1 -OutputDir '
 ```
 
 **目录路径规范：**
+
 - `OutputDir` 必须为绝对路径，相对路径会导致部署步骤失败。
 - 发布目录会被清空重建，请勿指向含重要数据的目录。
 - 默认配置：工作目录 `C:\Users\shaog\Desktop\mycpp\QT`，Qt MSVC 工具链 `C:\Qt\6.11.2\msvc2022_64`，MSVC 构建工具根目录 `C:\BuildTools`。
 
 **构建流程：**
+
 1. 自动初始化 MSVC 开发环境（通过 `devcmd.ps1` 或 `vcvars64.bat`）。
 2. 清理旧构建目录（`build_release`）和发布目录。
 3. 执行 `qmake` + `jom/nmake` 编译 Release 版本。
@@ -55,6 +62,7 @@ pwsh -Command "cd c:\Users\shaog\Desktop\mycpp\QT; .\rele-build.ps1 -OutputDir '
 5. 清理临时构建目录。
 
 **常见错误处理：**
+
 - `Missing ')' in function parameter list`：PowerShell 5.x 无法正确解析 UTF-8 BOM 脚本，请改用 `pwsh`。
 - `未找到 qmake.exe`：检查 `rele-build.ps1` 中 `$ToolchainDir` 配置是否正确。
 - `nmake 失败`：检查 MSVC 构建工具是否已安装（`C:\BuildTools`）。
@@ -63,16 +71,58 @@ pwsh -Command "cd c:\Users\shaog\Desktop\mycpp\QT; .\rele-build.ps1 -OutputDir '
 ### MinGW 开发构建
 
 直接调用 g++（仅用于本地快速迭代，非发布流程）：
+
 ```powershell
 $env:PATH = "E:\Appk\msys64\ucrt64\bin;" + $env:PATH
 E:\Appk\msys64\ucrt64\bin\g++.exe -std=c++17 -I"C:\Qt\6.11.2\mingw_64\include\QtWidgets" -I"C:\Qt\6.11.2\mingw_64\include\QtCore" -I"C:\Qt\6.11.2\mingw_64\include\QtGui" -I"C:\Qt\6.11.2\mingw_64\include" -L"C:\Qt\6.11.2\mingw_64\lib" -Wl,-subsystem,windows -o QT.exe main.cpp evaluator.cpp difftool.cpp md.cpp -lQt6Widgets -lQt6Gui -lQt6Core -ldwmapi -lpsapi -luser32 -ladvapi32 -lole32 -lshell32
 ```
+
 - **坑**：持久终端里 PATH 若丢失 `E:\Appk\msys64\ucrt64\bin`，g++ 会无输出地返回 1（加载不到随附 DLL）；编译前确保该路径在 PATH。
 
 - 独立 selftest.exe：**必须** **`-static`**，仅链接 Qt6Core；随包不可有其他 MinGW 运行时 DLL（详见 agent-use/selftest-package）
+
 - 工程有 `Q_OBJECT`/moc 需求（`EvaluatorCore` 继承 `QObject`），新增源文件记得同步加进 `QT.pro`。
+
 - 远端仓库有自动action,当用户需要远端构建时推送新的tag以触发
+
 - 调用任何工具需要重定向输出或需要辅助的运行脚本时堆在agent-use目录,并定期去除其中无用的
+
+## MSIX 打包（msix/）
+
+将本工程打包为 MSIX 容器应用（供 Store / `Add-AppxPackage` / 企业分发）。**所有路径均已 MSIX 安全化**，无需改动业务代码。
+
+### 目录
+
+| 路径 | 职责 |
+| --- | --- |
+| `msix/AppxManifest.xml` | MSIX 应用清单（Identity/Properties/VisualElements/`runFullTrust`+`filesystem` 受限能力） |
+| `msix/package.xml` | Qt6 框架清单（MSIX.Framework 类型，声明随包 Qt DLL + 平台插件） |
+| `msix/Assets/` | 应用图标（40/44/50/150/310 PNG + `app.ico`），由 `agent-use/imgen` 生成 |
+| `msix/build-msix.ps1` | 一键构建：qmake(MSVC)+nmake → windeployqt → makeappx pack；`-SkipBuild` 跳过编译 |
+| `msix/out/MB.Evaluator.msix` | 最终产物（git 忽略，每次重建） |
+
+### 构建
+
+```powershell
+# 完整构建（含编译，输出 msix\out\MB.Evaluator.msix）
+pwsh -NoProfile -File msix\build-msix.ps1
+# 仅打包现有部署产物（快）
+pwsh -NoProfile -File msix\build-msix.ps1 -SkipBuild
+```
+
+- 部署暂存目录为 `agent-use\msix-deploy`（可写、离线/沙箱安全，**不再依赖 `rele/`**）；makeappx 取 Windows Kits 10 x64 中最高兼容版本（优先 10.0.22621）。
+- 清单按 v10.0.22621 makeappx 校验口径编写：`Package` 必含 `<Dependencies><TargetDeviceFamily>`；`VisualElements` 用 `Square150x150Logo`+`Square44x44Logo`（**不含** legacy `Logo`、不含 `Wide310x150Logo`）；受限能力 `filesystem` 走 `rescap:` 命名空间。换 makeappx 版本若报 schema 错，按上述口径调整。
+
+### MSIX 可写路径（`src/paths.hpp`）
+
+容器内应用安装目录**只读**，故 `myd::writableDataRoot()` 统一入口：检测到 MSIX（`EXTENDED_PLUGIN_DLLS` 环境变量存在）且 `%LOCALAPPDATA%\<appId>` 可写时返回该目录，否则返回空串（非打包运行保持原应用目录/当前目录行为不变）。调用点：
+- 评测工作目录 / wrapper / 日志（`evaluator.cpp::makeWorkDir`、`main.cpp::initLog`）
+- 便携配置 `mboj_config.json`（`main.cpp::settingsPortablePath`）
+- HTML 报告导出默认目录（`main.cpp`）
+
+### 已知限制（打包运行外部编译器）
+
+MSIX 容器默认**禁止创建外部进程**。应用内置的 Qt toolchain g++ / 系统 g++ 在容器内无法直接运行；如需容器内编译，须额外授予 `runFullTrust`（已声明）并由用户/企业策略放行，**否则该应用不能通过 Store 审核**（Store 不接受 runFullTrust + 任意子进程）。本地 OJ 评测器主要场景为单机非容器运行，故默认打包保留 `runFullTrust` 能力、不内置编译器；内置 `toolchain/` 仅当随包分发且用户已放行子进程时才可用。
 
 ## 代码风格
 
@@ -125,4 +175,6 @@ E:\Appk\msys64\ucrt64\bin\g++.exe -std=c++17 -I"C:\Qt\6.11.2\mingw_64\include\Qt
 - g++：`E:\Appk\msys64\ucrt64\bin\g++.exe`（MSYS2 ucrt64，gcc 16.1）；发布用 ucrt64 g++ 链接 mingw\_64 的 Qt 库，经验证可用。
 - **坑**：持久终端里 PATH 若丢失 `E:\Appk\msys64\ucrt64\bin`，g++ 会无输出地返回 1（加载不到随附 DLL）；编译前确保该路径在 PATH。
 - **坑（PATH 运行时序）**：脚本/探针的运行时 PATH 若把 `C:\Qt\6.11.2\mingw_64\bin` 排在 `E:\Appk\msys64\ucrt64\bin` **之前**，g++(gcc16) 驱动与 cc1plus 会优先加载 Qt 附带 gcc13 运行时 DLL，协议不匹配导致 g++ **静默非零退出** → 所有可编译夹具被误判 CE（曾使批量探针 0 个 caseFinished、判定矩阵全崩）。顺序务必 `E:\Appk\msys64\ucrt64\bin;C:\Qt\6.11.2\mingw_64\bin`。
+- **永远使用中文回答**
+
 
