@@ -643,6 +643,11 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 		if (!z.load())
 			return QString(); // 缺 DLL: 不压缩, 保留原目录
 
+		// 关键数据文件缺失说明 finish() 未落定 (detail.json 未写), 不应压缩进 .mbz;
+		// 保留原目录供排查, 避免产生"只有日志无详情"的损坏归档。
+		if (!QFileInfo::exists(dir + "detail.json"))
+			return QString();
+
 		// 打包: 自定义头 (MBOJMBZ1 + 记录名 + 生成时间 + 文件数) + zstd 流 (每文件: 相对路径 + 大小 + 内容)
 		QByteArray blob;
 		blob += "MBOJMBZ1";
