@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+         IgnorableNamespaces="uap uap5 rescap">
+  <Identity Name="MB.Evaluator" Publisher="CN=Kevin-6871" Version="1.0.1.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>MB 评测器</DisplayName>
+    <PublisherDisplayName>Kevin-6871</PublisherDisplayName>
+    <Logo>Assets\44.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26300.0" />
+  </Dependencies>
+  <Applications>
+    <Application Id="MB.Evaluator.App" Executable="QT.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="MB 评测器" Description="Qt6 Windows OJ 评测器: 多组数据评测、CPU/OJ 用时、峰值内存与 AC/WA/TLE/MLE 判定" BackgroundColor="#0078D7" Square150x150Logo="Assets\150.png" Square44x44Logo="Assets\44.png"  /> 
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="filesystem" />
+  </Capabilities>
+</Package>

@@ -1,0 +1,39 @@
+<Package>
+  <MetaData>
+    <Name>Qt6</Name>
+    <Type>MSIX.Framework</Type>
+    <Version>6.11.2</Version>
+    <DefaultDisplayName>Qt 6.11.2</DefaultDisplayName>
+    <IdentityName>Qt6.61120</IdentityName>
+  </MetaData>
+  <Files>
+    <FileItem>
+      <SourceFile>Qt6Core.dll</SourceFile>
+      <DestinationFile>Qt6Core.dll</DestinationFile>
+    </FileItem>
+    <FileItem>
+      <SourceFile>Qt6Gui.dll</SourceFile>
+      <DestinationFile>Qt6Gui.dll</DestinationFile>
+    </FileItem>
+    <FileItem>
+      <SourceFile>Qt6Widgets.dll</SourceFile>
+      <DestinationFile>Qt6Widgets.dll</DestinationFile>
+    </FileItem>
+    <FileItem>
+      <SourceFile>Qt6Network.dll</SourceFile>
+      <DestinationFile>Qt6Network.dll</DestinationFile>
+    </FileItem>
+    <FileItem>
+      <SourceFile>Qt6Svg.dll</SourceFile>
+      <DestinationFile>Qt6Svg.dll</DestinationFile>
+    </FileItem>
+    <FileItem>
+      <SourceFile>plugins\platforms\qwindows.dll</SourceFile>
+      <DestinationFile>plugins\platforms\qwindows.dll</DestinationFile>
+    </FileItem>
+    <FileItem>
+      <SourceFile>plugins\styles\qmodernwindowsstyle.dll</SourceFile>
+      <DestinationFile>plugins\styles\qmodernwindowsstyle.dll</DestinationFile>
+    </FileItem>
+  </Files>
+</Package>
