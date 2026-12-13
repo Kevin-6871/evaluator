@@ -584,6 +584,7 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 				QStringList l;
 				if (QCoreApplication::instance())
 					l << QCoreApplication::applicationDirPath() + "/libzstd.dll";
+				l << QDir::currentPath() + "/libzstd.dll"; // 用户可能在任意目录下双击运行，DLL 可能在当前目录
 				l << QStringLiteral("libzstd.dll"); // 交给 LoadLibrary 默认搜索 (PATH/系统)
 				const QString local = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/libzstd.dll";
 				l << local;
