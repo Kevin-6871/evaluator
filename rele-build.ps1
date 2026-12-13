@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [string]$OutputDir,           # 可选：显式指定发布目录（绝对路径）。未指定时使用默认 $ReleaseDirName
-    [switch]$VerboseLog           # 开启详细日志（显示外部命令输出）
+    [switch]$VerboseLog,         # 开启详细日志（显示外部命令输出）
+    [ValidateSet("local", "appdata")]
+    [string]$DataRoot = "local"  # 数据根目录: local=默认(应用目录/当前目录), appdata=%LOCALAPPDATA%\<appId>\(MSIX/发布)
 )
 
 # ==========================================================
@@ -123,7 +125,9 @@ if (Test-Path $ReleaseDir) { Remove-Item -Recurse -Force $ReleaseDir -ErrorActio
 New-Item -ItemType Directory -Path $BuildDir | Out-Null
 Push-Location $BuildDir
 try {
-    Invoke-Silent -ScriptBlock { & $QtBinDir\qmake $ProjectFile "CONFIG+=release" "CONFIG+=qtquickcompiler" } -ErrorMessage "qmake 失败"
+    $qmakeArgs = @($ProjectFile, "CONFIG+=release", "CONFIG+=qtquickcompiler", "DATA_ROOT=$DataRoot")
+    Write-Host "[信息] 数据根目录: $DataRoot" -ForegroundColor Cyan
+    Invoke-Silent -ScriptBlock { & $QtBinDir\qmake @qmakeArgs } -ErrorMessage "qmake 失败"
     if ($isMingwToolchain) {
         Invoke-Silent -ScriptBlock { & mingw32-make -j4 } -ErrorMessage "mingw32-make 失败"
     } else {

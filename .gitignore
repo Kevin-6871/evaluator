@@ -19,3 +19,18 @@ QT-deploy/
 err_*.txt
 test_simple.cpp
 selftest_result*.txt
+
+# MSIX 打包产物
+msix/out/
+msix/staging/
+agent-use/msix-deploy/
+
+# 调试/探针产物
+probe_*.txt
+probe_heartbeat.log
+record_probe_crash.dmp
+crash_stack.log
+
+# 旧计划文档 (不入库)
+implementation_plan*.md
+err.txt
