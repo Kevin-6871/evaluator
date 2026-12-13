@@ -349,7 +349,7 @@ class SettingsDialog : public MicaDialog {
 		btns->addWidget(saveBtn); btns->addWidget(cancelBtn); btns->addWidget(applyBtn);
 		root->addLayout(btns);
 		
-		setFixedSize(640, 380); m_navList->setCurrentRow(0);
+		setMinimumSize(700, 500); resize(950, 700); m_navList->setCurrentRow(0);
 		connect(m_navList, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
 		connect(defBtn, &QPushButton::clicked, this, [this]() {
 			SettingsData d; m_refFactorSpin->setValue(d.refFactor); m_tleHardSpin->setValue(d.tleHardScale); m_memHardSpin->setValue(d.memHardScale);
@@ -943,7 +943,7 @@ class RecordCompressor : public QObject {
 class MicaWindow : public QMainWindow {
   public:
 	MicaWindow(QWidget *parent = nullptr) : QMainWindow(parent) {
-		setWindowTitle("MB 评测器"); resize(920, 680); setAttribute(Qt::WA_TranslucentBackground); setAttribute(Qt::WA_OpaquePaintEvent, false); m_settings = loadSettings();
+		setWindowTitle("MB 评测器"); resize(1100, 800); setAttribute(Qt::WA_TranslucentBackground); setAttribute(Qt::WA_OpaquePaintEvent, false); m_settings = loadSettings();
 		QWidget *central = new QWidget(this); setCentralWidget(central); 
 		central->setAttribute(Qt::WA_TranslucentBackground);
 		central->setAutoFillBackground(false);

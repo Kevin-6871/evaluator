@@ -42,3 +42,11 @@ err.txt
 .opencode/
 .qtcreator/
 .vscode/
+
+git-commit.ps1
+*.o
+*.obj
+*.exe
+*.dll
+*.dmp
+*.pro.user*
