@@ -34,3 +34,11 @@ crash_stack.log
 # 旧计划文档 (不入库)
 implementation_plan*.md
 err.txt
+
+# IDE / AI 助手配置目录 (不入库)
+.trae/
+.claude/
+.ccgui/
+.opencode/
+.qtcreator/
+.vscode/
