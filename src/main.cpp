@@ -948,8 +948,6 @@ class MicaWindow : public QMainWindow {
 		QLabel *refLabel = new QLabel("参考机因子:", this); m_refFactorEdit = new CustomLineEdit(this); m_refFactorEdit->setText("3"); m_refFactorEdit->setFixedWidth(48);
 		m_calibBtn = new QPushButton("重新校准", this); connect(m_calibBtn, &QPushButton::clicked, this, [this]() { refreshCalibration(); });
 		m_detailBtn = new QPushButton("评测详情", this); connect(m_detailBtn, &QPushButton::clicked, this, [this]() { openDetails(); });
-		m_archiveBtn = new QPushButton("存档管理", this); m_archiveBtn->setToolTip("管理评测记录 (testresult/) 与 .mbz 归档");
-		connect(m_archiveBtn, &QPushButton::clicked, this, [this]() { openArchiveDialog(); });
 		limitLayout->addWidget(limitLabel); limitLayout->addWidget(m_ojLimitEdit); limitLayout->addWidget(memLabel); limitLayout->addWidget(m_memLimitEdit); limitLayout->addWidget(refLabel); limitLayout->addWidget(m_refFactorEdit); limitLayout->addStretch();
 
 		m_batchFolderContainer = new QWidget(this); m_batchFolderRow = new QHBoxLayout(m_batchFolderContainer); m_batchFolderRow->setContentsMargins(0, 0, 0, 0); m_batchFolderRow->setSpacing(4);
@@ -976,16 +974,14 @@ class MicaWindow : public QMainWindow {
 		m_runBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		m_browseBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		m_detailBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-		m_archiveBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		m_batchBrowseBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
 		m_modeCombo->setMinimumWidth(120);
 		m_calibBtn->setMinimumWidth(90);
 		m_settingsBtn->setMinimumWidth(70);
 		m_runBtn->setMinimumWidth(90);
-		m_archiveBtn->setMinimumWidth(90);
 
-		buttonRow->addWidget(m_modeCombo); buttonRow->addWidget(m_calibBtn); buttonRow->addWidget(m_settingsBtn); buttonRow->addWidget(m_runBtn); buttonRow->addWidget(m_archiveBtn);
+		buttonRow->addWidget(m_modeCombo); buttonRow->addWidget(m_calibBtn); buttonRow->addWidget(m_settingsBtn); buttonRow->addWidget(m_runBtn);
 		cardLayout->addLayout(buttonRow); mainLayout->addWidget(m_cardWidget);
 
 		QString exeDir = QCoreApplication::applicationDirPath(); m_core = new EvaluatorCore(exeDir);
@@ -1044,7 +1040,6 @@ class MicaWindow : public QMainWindow {
 	std::unique_ptr<myd::record::Session> m_recordSession;
 	QFile *m_baseLogFile = nullptr; QFile *m_detailLogFile = nullptr;
 	RecordCompressor *m_recordCompressor = nullptr; QThread *m_recordCompressorThread = nullptr;
-	QPushButton *m_archiveBtn = nullptr;
 
 	void updateBatchRunBtnState() { m_runBtn->setEnabled(!m_batchBaseDir.isEmpty() && m_batchMode); }
 	void refreshCalibration() {
