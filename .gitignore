@@ -50,3 +50,6 @@ git-commit.ps1
 *.dll
 *.dmp
 *.pro.user*
+# IDE 配置目录与散落临时文件
+.codex/
+cpp_content.txt

@@ -188,6 +188,24 @@ static void applyGlobalPalette(bool dark)
 	qApp->setPalette(pal);
 }
 
+// 统一按钮创建: 所有命令按钮共用同一最小宽度与外观, 避免同类按钮出现多种样子
+static QPushButton *makeBtn(const QString &text, QWidget *parent)
+{
+	QPushButton *b = new QPushButton(text, parent);
+	b->setMinimumWidth(80);
+	return b;
+}
+
+// 去除只读视图选中高亮: 选中背景透明、文字保持原色, 观感与未选中一致 (主题切换后需重调)
+static void stripSelectionHighlight(QWidget *w)
+{
+	if (!w) return;
+	QPalette pal = qApp->palette();
+	pal.setColor(QPalette::Highlight, Qt::transparent);
+	pal.setColor(QPalette::HighlightedText, pal.color(QPalette::Text));
+	w->setPalette(pal);
+}
+
 class CustomLineEdit : public QLineEdit
 {
   public:
@@ -280,7 +298,7 @@ class SettingsDialog : public MicaDialog {
 		root->setSpacing(6);
 		
 		QHBoxLayout *body = new QHBoxLayout(); body->setSpacing(8);
-		m_navList = new QListWidget(this); m_navList->setFixedWidth(140); m_navList->addItem("评测参数"); m_navList->addItem("界面美化"); m_navList->addItem("热键"); m_navList->addItem("记录管理");
+		m_navList = new QListWidget(this); m_navList->addItem("评测参数"); m_navList->addItem("界面美化"); m_navList->addItem("热键"); m_navList->addItem("记录管理");
 		m_navList->setFrameShape(QFrame::NoFrame);
 		body->addWidget(m_navList);
 		
@@ -291,7 +309,7 @@ class SettingsDialog : public MicaDialog {
 		m_memHardSpin = new QDoubleSpinBox(page1); m_memHardSpin->setRange(0.1, 10.0); m_memHardSpin->setDecimals(2); m_memHardSpin->setValue(m_data->memHardScale); f1->addRow("MEM 硬线比例:", m_memHardSpin);
 		// 编译器路径行: 输入框 + 浏览 (过滤 g++*.exe); 留空则评测时走 PATH 探测
 		m_compilerPathEdit = new QLineEdit(page1); m_compilerPathEdit->setText(m_data->compilerPath); m_compilerPathEdit->setPlaceholderText("留空 = 自动在 PATH 中查找 g++.exe");
-		QPushButton *compBrowseBtn = new QPushButton("浏览", page1);
+		QPushButton *compBrowseBtn = makeBtn("浏览", page1);
 		connect(compBrowseBtn, &QPushButton::clicked, this, [this]() {
 			const QString file = QFileDialog::getOpenFileName(this, "选择 g++ 编译器", QCoreApplication::applicationDirPath(), "g++ (g++*.exe);;所有文件 (*.*)");
 			if (!file.isEmpty()) m_compilerPathEdit->setText(file);
@@ -314,22 +332,19 @@ class SettingsDialog : public MicaDialog {
 
 		// 页面 4: 记录管理 (枚举 testresult/*, 删除/清除, 打开记录文件夹)
 		QWidget *page4 = new QWidget(this); QVBoxLayout *f4 = new QVBoxLayout(page4); f4->setContentsMargins(8, 6, 8, 6);
+		QLabel *archTip = new QLabel(QStringLiteral("双击打开评测详情; .mbz 会先解压到临时目录再重建。"), page4); f4->addWidget(archTip);
 		m_archiveList = new QListWidget(page4); m_archiveList->setFrameShape(QFrame::NoFrame);
 		f4->addWidget(m_archiveList, 1);
+		stripSelectionHighlight(m_archiveList); // 只读展示: 去掉选中高亮
 		QHBoxLayout *archBtns = new QHBoxLayout();
-		QPushButton *delBtn = new QPushButton("删除选中", page4); delBtn->setMinimumWidth(80);
-		QPushButton *clearBtn = new QPushButton("清除全部", page4); clearBtn->setMinimumWidth(80);
-		QPushButton *openDirBtn = new QPushButton("打开记录文件夹", page4); openDirBtn->setMinimumWidth(120);
+		QPushButton *delBtn = makeBtn("删除选中", page4);
+		QPushButton *clearBtn = makeBtn("清除全部", page4);
+		QPushButton *openDirBtn = makeBtn("打开记录文件夹", page4);
 		archBtns->addWidget(delBtn); archBtns->addWidget(clearBtn); archBtns->addStretch(); archBtns->addWidget(openDirBtn);
-		QPushButton *openDetailBtn = new QPushButton("打开详情", page4); openDetailBtn->setMinimumWidth(80);
-		QPushButton *openReportBtn = new QPushButton("打开报告", page4); openReportBtn->setMinimumWidth(80);
-		archBtns->insertWidget(0, openDetailBtn); archBtns->insertWidget(1, openReportBtn);
 		f4->addLayout(archBtns);
 		m_stack->addWidget(page4);
 		refreshArchiveList();
 		connect(delBtn, &QPushButton::clicked, this, [this]() { deleteSelectedArchive(); });
-		connect(openDetailBtn, &QPushButton::clicked, this, [this]() { openSelectedArchiveDetail(); });
-		connect(openReportBtn, &QPushButton::clicked, this, [this]() { openSelectedArchiveReport(); });
 		connect(m_archiveList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *it) { Q_UNUSED(it); openSelectedArchiveDetail(); });
 		connect(clearBtn, &QPushButton::clicked, this, [this]() { clearAllArchivesConfirm(); });
 		connect(openDirBtn, &QPushButton::clicked, this, []() { const QString root = myd::record::testresultRoot(); if (!root.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(root)); });
@@ -337,19 +352,16 @@ class SettingsDialog : public MicaDialog {
 		body->addWidget(m_stack, 1); root->addLayout(body);
 		
 		QHBoxLayout *btns = new QHBoxLayout(); 
-		QPushButton *defBtn = new QPushButton("恢复默认", this); 
-		QPushButton *saveBtn = new QPushButton("保存", this);
-		QPushButton *cancelBtn = new QPushButton("取消", this);
-		QPushButton *applyBtn = new QPushButton("应用", this);
-
-		defBtn->setMinimumWidth(80); saveBtn->setMinimumWidth(80);
-		cancelBtn->setMinimumWidth(80); applyBtn->setMinimumWidth(80);
+		QPushButton *defBtn = makeBtn("恢复默认", this); 
+		QPushButton *saveBtn = makeBtn("保存", this);
+		QPushButton *cancelBtn = makeBtn("取消", this);
+		QPushButton *applyBtn = makeBtn("应用", this);
 		
 		btns->addWidget(defBtn); btns->addStretch(); 
 		btns->addWidget(saveBtn); btns->addWidget(cancelBtn); btns->addWidget(applyBtn);
 		root->addLayout(btns);
 		
-		setMinimumSize(700, 500); resize(950, 700); m_navList->setCurrentRow(0);
+		const QSize sz = sizeHint(); resize(qMax(950, sz.width()), qMax(700, sz.height())); m_navList->setCurrentRow(0);
 		connect(m_navList, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
 		connect(defBtn, &QPushButton::clicked, this, [this]() {
 			SettingsData d; m_refFactorSpin->setValue(d.refFactor); m_tleHardSpin->setValue(d.tleHardScale); m_memHardSpin->setValue(d.memHardScale);
@@ -361,6 +373,7 @@ class SettingsDialog : public MicaDialog {
 		connect(applyBtn, &QPushButton::clicked, this, [this]() { commit(); });
 		connect(cancelBtn, &QPushButton::clicked, this, [this]() { *m_data = m_initialData; done(QDialog::Rejected); });
 	}
+	void showEvent(QShowEvent *e) override { MicaDialog::showEvent(e); applyNoHighlight(); }
 	void commit() {
 		m_data->refFactor = m_refFactorSpin->value(); m_data->tleHardScale = m_tleHardSpin->value(); m_data->memHardScale = m_memHardSpin->value();
 		m_data->runHotkey = m_runHotEdit->keySequence().toString(); m_data->browseHotkey = m_browseHotEdit->keySequence().toString(); m_data->settingsHotkey = m_settingsHotEdit->keySequence().toString();
@@ -370,6 +383,7 @@ class SettingsDialog : public MicaDialog {
 		saveSettings(*m_data);
 	}
 	// 记录管理: 刷新列表 (显示 名称 | 模式 | 状态), 每项存路径于 UserRole
+	void applyNoHighlight() { stripSelectionHighlight(m_archiveList); }
 	void refreshArchiveList() {
 		if (!m_archiveList) return;
 		m_archiveList->clear();
@@ -410,7 +424,6 @@ class SettingsDialog : public MicaDialog {
 	QCheckBox *m_enableCardUI;
 	QLineEdit *m_compilerPathEdit; QListWidget *m_archiveList;
 	void openSelectedArchiveDetail();
-	void openSelectedArchiveReport();
 };
 
 class DiffWindow : public MicaDialog {
@@ -423,9 +436,13 @@ class DiffWindow : public MicaDialog {
 		QLabel *legend = new QLabel(legendText, this); v->addWidget(legend);
 		QVector<difftool::DiffRun> leftRuns, rightRuns; difftool::computeDiff(expected, actual, &leftRuns, &rightRuns);
 		QSplitter *split = new QSplitter(this);
-		split->addWidget(makePane(QStringLiteral("正解输出"), leftRuns, false)); split->addWidget(makePane(QStringLiteral("实际输出"), rightRuns, true));
+		m_leftPane = makePane(QStringLiteral("正解输出"), leftRuns, false); m_rightPane = makePane(QStringLiteral("实际输出"), rightRuns, true);
+		split->addWidget(m_leftPane); split->addWidget(m_rightPane);
+		stripSelectionHighlight(m_leftPane); stripSelectionHighlight(m_rightPane);
 		split->setSizes({480, 480}); v->addWidget(split, 1);
 	}
+	void applyNoHighlight() { stripSelectionHighlight(m_leftPane); stripSelectionHighlight(m_rightPane); }
+	void showEvent(QShowEvent *e) override { MicaDialog::showEvent(e); applyNoHighlight(); }
   private:
 	static QTextEdit *makePane(const QString &caption, const QVector<difftool::DiffRun> &runs, bool isRight) {
 		QWidget *box = new QWidget; QVBoxLayout *bl = new QVBoxLayout(box); bl->setContentsMargins(0, 0, 0, 0); bl->setSpacing(2);
@@ -437,6 +454,7 @@ class DiffWindow : public MicaDialog {
 		for (const difftool::DiffRun &r : runs) { if (isRight ? r.added : r.removed) cur.insertText(r.text, isRight ? add : del); else cur.insertText(r.text, plain); }
 		return te;
 	}
+	QTextEdit *m_leftPane = nullptr; QTextEdit *m_rightPane = nullptr;
 };
 
 // ==================== 批量详情 → HTML 报告 ====================
@@ -618,6 +636,7 @@ class BatchResultsDialog : public MicaDialog {
 		m_tree->setHeaderLabels({"选手 / 题目 / 测试点", "CPU(ms)", "OJ(ms)", "墙钟(ms)", "内存(MB)", "状态", "得分"});
 		m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
 		m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
+		stripSelectionHighlight(m_tree); // 只读展示: 去掉选中高亮
 		
 		// ★ 题目列增宽，得分列减宽
 		m_tree->setColumnWidth(0, 360); 
@@ -660,6 +679,8 @@ class BatchResultsDialog : public MicaDialog {
 	void setProgressLabel(const QString &text) { if (m_progressLabel) m_progressLabel->setText(text); }
 	// 设置记录目录 (主窗在 record::begin 后调用, 使主点击导出可用)
 	void setRecordDir(const QString &dir) { m_recordDir = dir; m_exportBtn->setEnabled(!dir.isEmpty()); }
+	void applyNoHighlight() { stripSelectionHighlight(m_tree); } // 主题切换后重剥, 防止选中态文字色残留
+	void showEvent(QShowEvent *e) override { MicaDialog::showEvent(e); applyNoHighlight(); }
 
 	void refresh(const QVector<BatchContestantResult> &contestants) {
 		m_contestants = contestants; if (contestants.isEmpty()) return;
@@ -793,124 +814,7 @@ void SettingsDialog::openSelectedArchiveDetail()
 	dlg->show();
 }
 
-void SettingsDialog::openSelectedArchiveReport()
-{
-	QListWidgetItem *it = m_archiveList->currentItem();
-	if (!it || !(it->flags() & Qt::ItemIsEnabled)) return;
-	const QString path = it->data(Qt::UserRole).toString();
-	if (path.isEmpty()) return;
-	const bool isMbz = it->data(Qt::UserRole + 1).toBool();
-	QString report;
-	if (isMbz) report = path.left(path.size() - 4) + ".result.html";
-	else report = path + "result.html";
-	if (!QFileInfo::exists(report)) { QMessageBox::information(this, "打开报告", "该记录未导出过 HTML 报告。"); return; }
-	QDesktopServices::openUrl(QUrl::fromLocalFile(report));
-}
 
-// ==================== 存档管理 (枚举/打开/删除 testresult 记录与 .mbz 归档) ====================
-class ArchiveDialog : public MicaDialog {
-  public:
-	explicit ArchiveDialog(QWidget *parent = nullptr) : MicaDialog(parent) {
-		setWindowTitle(QStringLiteral("存档管理"));
-		setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint);
-		setWindowModality(Qt::NonModal);
-		setAttribute(Qt::WA_DeleteOnClose);
-		resize(620, 420);
-
-		QVBoxLayout *v = new QVBoxLayout(this); v->setContentsMargins(8, 8, 8, 8); v->setSpacing(6);
-		QLabel *tip = new QLabel(QStringLiteral("双击或「打开详情」调起评测详情; .mbz 会先解压到临时目录再重建。"), this);
-		v->addWidget(tip);
-		m_list = new QListWidget(this); m_list->setFrameShape(QFrame::NoFrame);
-		v->addWidget(m_list, 1);
-
-		QHBoxLayout *btns = new QHBoxLayout();
-		QPushButton *openDetail = new QPushButton("打开详情", this); openDetail->setMinimumWidth(90);
-		QPushButton *openReport = new QPushButton("打开报告", this); openReport->setMinimumWidth(90);
-		QPushButton *delBtn = new QPushButton("删除选中", this); delBtn->setMinimumWidth(90);
-		QPushButton *clearBtn = new QPushButton("清除全部", this); clearBtn->setMinimumWidth(90);
-		btns->addWidget(openDetail); btns->addWidget(openReport); btns->addStretch(); btns->addWidget(delBtn); btns->addWidget(clearBtn);
-		v->addLayout(btns);
-
-		refreshList();
-		connect(openDetail, &QPushButton::clicked, this, &ArchiveDialog::openSelectedDetail);
-		connect(openReport, &QPushButton::clicked, this, &ArchiveDialog::openSelectedReport);
-		connect(delBtn, &QPushButton::clicked, this, &ArchiveDialog::deleteSelected);
-		connect(clearBtn, &QPushButton::clicked, this, &ArchiveDialog::clearAll);
-		connect(m_list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *it) { Q_UNUSED(it); openSelectedDetail(); });
-	}
-
-  private:
-	void refreshList() {
-		m_list->clear();
-		const QVector<myd::record::ArchiveEntry> es = myd::record::enumerateArchives();
-		for (const myd::record::ArchiveEntry &e : es) {
-			QListWidgetItem *it = new QListWidgetItem(QStringLiteral("%1   [%2] %3").arg(e.name).arg(e.mode == "batch" ? "批量" : "普通").arg(e.status));
-			it->setData(Qt::UserRole, e.path);
-			it->setData(Qt::UserRole + 1, e.isMbz);
-			m_list->addItem(it);
-		}
-		if (m_list->count() == 0) {
-			QListWidgetItem *none = new QListWidgetItem(QStringLiteral("(无记录)"));
-			none->setFlags(Qt::NoItemFlags);
-			m_list->addItem(none);
-		}
-	}
-	QString selectedPath() {
-		QListWidgetItem *it = m_list->currentItem();
-		if (!it || !(it->flags() & Qt::ItemIsEnabled)) return QString();
-		return it->data(Qt::UserRole).toString();
-	}
-	void openSelectedDetail() {
-		const QString path = selectedPath();
-		if (path.isEmpty()) return;
-		const bool isMbz = m_list->currentItem()->data(Qt::UserRole + 1).toBool();
-		QString recordDir = path;
-		QString tempDir;
-		if (isMbz) {
-			recordDir = myd::record::openArchive(path, QStringLiteral("mboj_archive"));
-			if (recordDir.isEmpty()) { QMessageBox::warning(this, "打开归档", "归档损坏或缺少 zstd, 无法解压。"); return; }
-			tempDir = QFileInfo(recordDir).absolutePath();
-		}
-		const QVector<BatchContestantResult> results = myd::record::loadDetail(recordDir);
-		if (results.isEmpty()) {
-			if (!tempDir.isEmpty()) QDir(tempDir).removeRecursively();
-			QMessageBox::information(this, "打开详情", "该记录无可重建的评测详情 (detail.json 缺失或为空)。");
-			return;
-		}
-		BatchResultsDialog *dlg = new BatchResultsDialog(QStringLiteral("评测详情 (存档)"), results, this, recordDir);
-		// 解压目录供"打开报告"用; 详情窗关闭后清理
-		connect(dlg, &QObject::destroyed, this, [tempDir]() { if (!tempDir.isEmpty()) QDir(tempDir).removeRecursively(); });
-		dlg->show();
-	}
-	void openSelectedReport() {
-		const QString path = selectedPath();
-		if (path.isEmpty()) return;
-		const bool isMbz = m_list->currentItem()->data(Qt::UserRole + 1).toBool();
-		// .mbz: 并排 <base>.result.html; 未压缩目录: <dir>/result.html
-		QString report;
-		if (isMbz) report = path.left(path.size() - 4) + ".result.html";
-		else report = path + "result.html";
-		if (!QFileInfo::exists(report)) { QMessageBox::information(this, "打开报告", "该记录未导出过 HTML 报告。"); return; }
-		QDesktopServices::openUrl(QUrl::fromLocalFile(report));
-	}
-	void deleteSelected() {
-		const QString path = selectedPath();
-		if (path.isEmpty()) return;
-		if (QMessageBox::question(this, "删除记录", QStringLiteral("确定删除记录 “%1” 吗?").arg(QFileInfo(path).fileName()), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
-			myd::record::deleteArchive(path); // 内部同步删除 .mbz 的并排 result.html
-			refreshList();
-		}
-	}
-	void clearAll() {
-		if (myd::record::enumerateArchives().isEmpty()) return;
-		if (QMessageBox::question(this, "清除全部记录", QStringLiteral("确定清除全部评测记录吗? 此操作不可撤销。"), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
-			myd::record::clearAllArchives();
-			refreshList();
-		}
-	}
-
-	QListWidget *m_list;
-};
 
 // ==================== 记录收尾 worker (独立 QThread, 不阻塞 batchFinished) ====================
 // 在 GUI 线程收到 batchFinished 后由 MicaWindow 创建并 moveToThread; run() 在工作线程执行
@@ -973,7 +877,7 @@ class MicaWindow : public QMainWindow {
 		QHBoxLayout *pathLayout = new QHBoxLayout(); pathLayout->setSpacing(4); QLabel *srcLabel = new QLabel("源文件:", this); m_srcLabel = srcLabel; pathLayout->addWidget(srcLabel);
 		m_filePathEdit = new CustomLineEdit(this); m_filePathEdit->setPlaceholderText("请选择 .cpp 源文件"); m_filePathEdit->setReadOnly(false);
 		connect(m_filePathEdit, &CustomLineEdit::editingFinished, this, [this]() { QString text = m_filePathEdit->text().trimmed(); if (QFileInfo::exists(text)) { m_currentSource = text; m_runBtn->setEnabled(true); } });
-		m_browseBtn = new QPushButton("浏览", this); m_browseBtn->setToolTip("使用文件资源管理器选择文件.");
+		m_browseBtn = makeBtn("浏览", this); m_browseBtn->setToolTip("使用文件资源管理器选择文件.");
 		connect(m_browseBtn, &QPushButton::clicked, this, [this]() { QString file = QFileDialog::getOpenFileName(this, "选择 C++ 源文件", "", "C++ 文件 (*.cpp);;所有文件 (*.*)"); if (!file.isEmpty()) { m_filePathEdit->setText(file); m_runBtn->setEnabled(true); m_currentSource = file; } });
 		pathLayout->addWidget(m_filePathEdit, 1); pathLayout->addWidget(m_browseBtn);
 
@@ -982,7 +886,7 @@ class MicaWindow : public QMainWindow {
 		m_flagsEdit = new CustomLineEdit(this); m_flagsEdit->setText("-std=c++17 -O2 -Wall"); m_flagsEdit->setToolTip(flagsLabel->toolTip());
 		QLabel *coreLabel = new QLabel("核心:", this); coreLabel->setToolTip("把被评测程序绑定的 CPU 核心编号.");
 		m_coreEdit = new CustomLineEdit(this); m_coreEdit->setText("-1"); m_coreEdit->setFixedWidth(60); m_coreEdit->setToolTip(coreLabel->toolTip());
-		m_runBtn = new QPushButton("开始评测", this); m_runBtn->setEnabled(false); m_settingsBtn = new QPushButton("设置", this);
+		m_runBtn = makeBtn("开始评测", this); m_runBtn->setEnabled(false); m_settingsBtn = makeBtn("设置", this);
 		connect(m_settingsBtn, &QPushButton::clicked, this, [this]() { openSettings(); });
 		
 		connect(m_runBtn, &QPushButton::clicked, this, [this]() {
@@ -995,14 +899,14 @@ class MicaWindow : public QMainWindow {
 		QLabel *limitLabel = new QLabel("OJ时限(ms):", this); m_ojLimitEdit = new CustomLineEdit(this); m_ojLimitEdit->setText("1000"); m_ojLimitEdit->setFixedWidth(64);
 		QLabel *memLabel = new QLabel("内存(MB):", this); m_memLimitEdit = new CustomLineEdit(this); m_memLimitEdit->setText("256"); m_memLimitEdit->setFixedWidth(56);
 		QLabel *refLabel = new QLabel("参考机因子:", this); m_refFactorEdit = new CustomLineEdit(this); m_refFactorEdit->setText("3"); m_refFactorEdit->setFixedWidth(48);
-		m_calibBtn = new QPushButton("重新校准", this); connect(m_calibBtn, &QPushButton::clicked, this, [this]() { refreshCalibration(); });
-		m_detailBtn = new QPushButton("评测详情", this); connect(m_detailBtn, &QPushButton::clicked, this, [this]() { openDetails(); });
+		m_calibBtn = makeBtn("重新校准", this); connect(m_calibBtn, &QPushButton::clicked, this, [this]() { refreshCalibration(); });
+		m_detailBtn = makeBtn("评测详情", this); connect(m_detailBtn, &QPushButton::clicked, this, [this]() { openDetails(); });
 		limitLayout->addWidget(limitLabel); limitLayout->addWidget(m_ojLimitEdit); limitLayout->addWidget(memLabel); limitLayout->addWidget(m_memLimitEdit); limitLayout->addWidget(refLabel); limitLayout->addWidget(m_refFactorEdit); limitLayout->addStretch();
 
 		m_batchFolderContainer = new QWidget(this); m_batchFolderRow = new QHBoxLayout(m_batchFolderContainer); m_batchFolderRow->setContentsMargins(0, 0, 0, 0); m_batchFolderRow->setSpacing(4);
 		QLabel *batchDirLabel = new QLabel("选手目录:", m_batchFolderContainer);
 		m_batchFolderEdit = new CustomLineEdit(m_batchFolderContainer); m_batchFolderEdit->setPlaceholderText("请选择包含选手子文件夹的主目录"); m_batchFolderEdit->setReadOnly(true);
-		m_batchBrowseBtn = new QPushButton("浏览", m_batchFolderContainer);
+		m_batchBrowseBtn = makeBtn("浏览", m_batchFolderContainer);
 		connect(m_batchBrowseBtn, &QPushButton::clicked, this, [this]() { QString dir = QFileDialog::getExistingDirectory(this, "选择选手目录", ""); if (!dir.isEmpty()) { m_batchFolderEdit->setText(dir); m_batchBaseDir = dir; updateBatchRunBtnState(); } });
 		m_batchFolderRow->addWidget(batchDirLabel); m_batchFolderRow->addWidget(m_batchFolderEdit, 1); m_batchFolderRow->addWidget(m_batchBrowseBtn); m_batchFolderContainer->setVisible(false);
 
@@ -1026,9 +930,6 @@ class MicaWindow : public QMainWindow {
 		m_batchBrowseBtn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
 		m_modeCombo->setMinimumWidth(120);
-		m_calibBtn->setMinimumWidth(90);
-		m_settingsBtn->setMinimumWidth(70);
-		m_runBtn->setMinimumWidth(90);
 
 		buttonRow->addWidget(m_modeCombo); buttonRow->addWidget(m_calibBtn); buttonRow->addWidget(m_settingsBtn); buttonRow->addWidget(m_runBtn);
 		cardLayout->addLayout(buttonRow); mainLayout->addWidget(m_cardWidget);
@@ -1120,8 +1021,10 @@ class MicaWindow : public QMainWindow {
 	void applySettings() { 
 		m_cardWidget->enabled = m_settings.enableCardUI; m_cardWidget->update();
 		applyGlobalPalette(isSystemDarkMode());
+		stripSelectionHighlight(m_briefLog); stripSelectionHighlight(m_fullLog);
 		for (QWidget *w : qApp->topLevelWidgets()) {
 			if (w->inherits("MicaWindow") || w->inherits("MicaDialog")) applyMicaToWindow(w, isSystemDarkMode());
+		// 对话框级重剥在各自 showEvent 完成; 此处仅重剥主窗日志 (对话框类无 Q_OBJECT, 不走 qobject_cast)
 			w->update();
 		}
 		applyShortcuts(); enableMica();
@@ -1232,11 +1135,6 @@ class MicaWindow : public QMainWindow {
 		m_recordSession.reset();
 	}
 
-	// 打开存档管理对话框
-	void openArchiveDialog() {
-		ArchiveDialog *dlg = new ArchiveDialog(this);
-		dlg->show();
-	}
 
 	void startSingleEval() {
 		if (m_currentSource.isEmpty()) return;
