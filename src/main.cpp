@@ -326,8 +326,6 @@ class SettingsDialog : public MicaDialog {
 		cbRow->addWidget(new QLabel("界面美化:", page2));
 		m_enableCardUI = new QCheckBox("启用卡片背景 (关闭直接透出 Mica)", page2);
 		m_enableCardUI->setChecked(m_data->enableCardUI);
-		// CJK 经字体回退渲染, 实际宽度大于 sizeHint 报告值: 按字体度量实测最小宽度, 防截断
-		{ QFontMetrics cfm(m_enableCardUI->font()); m_enableCardUI->setMinimumWidth(cfm.horizontalAdvance(m_enableCardUI->text()) + 48); }
 		cbRow->addWidget(m_enableCardUI);
 		cbRow->addStretch(1);
 		f2->addLayout(cbRow);
@@ -371,10 +369,7 @@ class SettingsDialog : public MicaDialog {
 		btns->addWidget(saveBtn); btns->addWidget(cancelBtn); btns->addWidget(applyBtn);
 		root->addLayout(btns);
 		
-		// 窗口下限取布局最小尺寸 (minimumSizeHint), 保证 "界面美化" 复选框最小宽度不被压缩截断
-		const QSize sz = sizeHint(); const QSize minSz = minimumSizeHint();
-		setMinimumSize(minSz.width() > sz.width() || minSz.height() > sz.height() ? minSz : sz);
-		resize(qMax(qMax(sz.width(), minSz.width()), 950), qMax(qMax(sz.height(), minSz.height()), 700)); m_navList->setCurrentRow(0);
+		const QSize sz = sizeHint(); resize(qMax(950, sz.width()), qMax(700, sz.height())); m_navList->setCurrentRow(0);
 		connect(m_navList, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
 		connect(defBtn, &QPushButton::clicked, this, [this]() {
 			SettingsData d; m_refFactorSpin->setValue(d.refFactor); m_tleHardSpin->setValue(d.tleHardScale); m_memHardSpin->setValue(d.memHardScale);
