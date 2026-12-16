@@ -35,6 +35,7 @@
 #include <QKeySequenceEdit>
 #include <QShortcut>
 #include <QCheckBox>
+#include <QStyle>
 #include <QSlider>
 #include <QListWidget>
 #include <QStackedWidget>
@@ -67,6 +68,7 @@
 #include "record.hpp"
 #include "evaluator.hpp"
 #include "difftool.hpp"
+
 
 // ==================== Mica 支持 ====================
 static bool isSystemDarkMode()
@@ -289,6 +291,48 @@ static void saveSettings(const SettingsData &d) {
 	else { QFile af(settingsAppDataPath()); QDir().mkpath(QFileInfo(settingsAppDataPath()).absolutePath()); if (af.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) { af.write(ba); af.close(); } }
 }
 
+
+// Fluent 风格复选框: 指标区自绘 (√ 任意 DPI 都完整画在盒内), 控件本身不指定尺寸, sizeHint 走平台默认
+class CardCheckBox : public QCheckBox
+{
+  public:
+	using QCheckBox::QCheckBox;
+	void paintEvent(QPaintEvent *e) override {
+		Q_UNUSED(e);
+		QPainter p(this);
+		p.setRenderHint(QPainter::Antialiasing);
+		const int S = qMax(12, QApplication::style()->pixelMetric(QStyle::PM_IndicatorWidth, nullptr, this));
+		const int r = qMax(3, S / 3);
+		const QRect box(2, (height() - S) / 2, S, S);
+		const bool dark = isSystemDarkMode();
+		if (isChecked()) {
+			const QColor fill = dark ? QColor(0x4C, 0xC2, 0xFF) : QColor(0, 120, 212);
+			const QColor chk = dark ? QColor(0x20, 0x20, 0x20) : QColor(255, 255, 255);
+			p.setPen(Qt::NoPen);
+			p.setBrush(fill);
+			p.drawRoundedRect(box, r, r);
+			QPen pen(chk, qMax(1.5, S / 8.0));
+			pen.setCapStyle(Qt::RoundCap);
+			pen.setJoinStyle(Qt::RoundJoin);
+			p.setPen(pen);
+			QPainterPath path;
+			path.moveTo(box.left() + 0.25 * S, box.top() + 0.55 * S);
+			path.lineTo(box.left() + 0.45 * S, box.top() + 0.72 * S);
+			path.lineTo(box.left() + 0.78 * S, box.top() + 0.28 * S);
+			p.drawPath(path);
+		} else {
+			const QColor border = dark ? QColor(255, 255, 255, 160) : QColor(96, 96, 96);
+			QPen pen(border, qMax(1.0, S / 16.0));
+			p.setPen(pen);
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(box.adjusted(1, 1, -1, -1), r, r);
+		}
+		const int tx = box.right() + qMax(4, S / 4);
+		p.setPen(palette().color(QPalette::WindowText));
+		p.drawText(QRect(tx, 0, width() - tx, height()), Qt::AlignVCenter | Qt::AlignLeft, text());
+	}
+};
+
 class SettingsDialog : public MicaDialog {
   public:
 	explicit SettingsDialog(SettingsData *data, QWidget *parent = nullptr) : MicaDialog(parent), m_data(data) {
@@ -311,7 +355,7 @@ class SettingsDialog : public MicaDialog {
 		m_tleHardSpin = new QDoubleSpinBox(page1); m_tleHardSpin->setRange(0.1, 10.0); m_tleHardSpin->setDecimals(2); m_tleHardSpin->setValue(m_data->tleHardScale); f1->addRow("TLE 硬线比例:", m_tleHardSpin);
 		m_memHardSpin = new QDoubleSpinBox(page1); m_memHardSpin->setRange(0.1, 10.0); m_memHardSpin->setDecimals(2); m_memHardSpin->setValue(m_data->memHardScale); f1->addRow("MEM 硬线比例:", m_memHardSpin);
 		// 编译器路径行: 输入框 + 浏览 (过滤 g++*.exe); 留空则评测时走 PATH 探测
-		m_compilerPathEdit = new QLineEdit(page1); m_compilerPathEdit->setText(m_data->compilerPath); m_compilerPathEdit->setPlaceholderText("留空 = 自动在 PATH 中查找 g++.exe");
+		m_compilerPathEdit = new QLineEdit(page1); m_compilerPathEdit->setText(m_data->compilerPath); m_compilerPathEdit->setPlaceholderText("留空时从PATH中发现");
 		QPushButton *compBrowseBtn = makeBtn("浏览", page1);
 		connect(compBrowseBtn, &QPushButton::clicked, this, [this]() {
 			const QString file = QFileDialog::getOpenFileName(this, "选择 g++ 编译器", QCoreApplication::applicationDirPath(), "g++ (g++*.exe);;所有文件 (*.*)");
@@ -319,16 +363,27 @@ class SettingsDialog : public MicaDialog {
 		});
 		QHBoxLayout *compRow = new QHBoxLayout(); compRow->addWidget(m_compilerPathEdit, 1); compRow->addWidget(compBrowseBtn);
 		f1->addRow("编译器路径:", compRow);
+		QLabel *gppHint = new QLabel(page1);
+		const auto updateGppHint = [this, gppHint]() {
+			const QString t = m_compilerPathEdit->text().trimmed();
+			if (!t.isEmpty()) { gppHint->setText(QStringLiteral("g++位置：") + t); return; }
+			const QString found = QStandardPaths::findExecutable("g++.exe");
+			gppHint->setText(found.isEmpty() ? QStringLiteral("g++位置：未在 PATH 中发现") : QStringLiteral("g++位置：") + found);
+		};
+		updateGppHint();
+		f1->addRow("", gppHint);
+		connect(m_compilerPathEdit, &QLineEdit::textChanged, this, updateGppHint);
 		m_stack->addWidget(page1);
 		
 		QWidget *page2 = new QWidget(this); QVBoxLayout *f2 = new QVBoxLayout(page2); f2->setContentsMargins(8, 6, 8, 6);
 		QHBoxLayout *cbRow = new QHBoxLayout();
 		cbRow->addWidget(new QLabel("界面美化:", page2));
-		m_enableCardUI = new QCheckBox("启用卡片背景 (关闭直接透出 Mica)", page2);
+		m_enableCardUI = new CardCheckBox("启用卡片背景 (关闭直接透出 Mica)", page2);
 		m_enableCardUI->setChecked(m_data->enableCardUI);
 		cbRow->addWidget(m_enableCardUI);
 		cbRow->addStretch(1);
 		f2->addLayout(cbRow);
+		f2->addStretch(1); // 尾部吸收剩余垂直空间, 复选框行保持自然顶部位置
 		m_stack->addWidget(page2);
 
 		QWidget *page3 = new QWidget(this); QFormLayout *f3 = new QFormLayout(page3); f3->setContentsMargins(8, 6, 8, 6);
@@ -369,7 +424,7 @@ class SettingsDialog : public MicaDialog {
 		btns->addWidget(saveBtn); btns->addWidget(cancelBtn); btns->addWidget(applyBtn);
 		root->addLayout(btns);
 		
-		const QSize sz = sizeHint(); resize(qMax(950, sz.width()), qMax(700, sz.height())); m_navList->setCurrentRow(0);
+		const QSize sz = sizeHint(); resize(qMax(880, sz.width()), qMax(620, sz.height())); m_navList->setCurrentRow(0);
 		connect(m_navList, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
 		connect(defBtn, &QPushButton::clicked, this, [this]() {
 			SettingsData d; m_refFactorSpin->setValue(d.refFactor); m_tleHardSpin->setValue(d.tleHardScale); m_memHardSpin->setValue(d.memHardScale);
@@ -1369,6 +1424,8 @@ class MicaWindow : public QMainWindow {
 		applyMicaToWindow(this, isSystemDarkMode());
 	}
 };
+
+
 
 int main(int argc, char *argv[])
 {
