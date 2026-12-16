@@ -193,6 +193,7 @@ static QPushButton *makeBtn(const QString &text, QWidget *parent)
 {
 	QPushButton *b = new QPushButton(text, parent);
 	b->setMinimumWidth(80);
+	b->setFocusPolicy(Qt::NoFocus);
 	return b;
 }
 
@@ -300,6 +301,8 @@ class SettingsDialog : public MicaDialog {
 		QHBoxLayout *body = new QHBoxLayout(); body->setSpacing(8);
 		m_navList = new QListWidget(this); m_navList->addItem("评测参数"); m_navList->addItem("界面美化"); m_navList->addItem("热键"); m_navList->addItem("记录管理");
 		m_navList->setFrameShape(QFrame::NoFrame);
+		// QListWidget 默认 sizeHint 过大, 会把内容列挤到窗口右缘导致复选框文字截断: 按内容 (最宽导航项文字) 设上限
+		m_navList->setMaximumWidth(QFontMetrics(m_navList->font()).horizontalAdvance(QStringLiteral("记录管理")) + 60);
 		body->addWidget(m_navList);
 		
 		m_stack = new QStackedWidget(this);
@@ -318,10 +321,16 @@ class SettingsDialog : public MicaDialog {
 		f1->addRow("编译器路径:", compRow);
 		m_stack->addWidget(page1);
 		
-		QWidget *page2 = new QWidget(this); QFormLayout *f2 = new QFormLayout(page2); f2->setContentsMargins(8, 6, 8, 6);
+		QWidget *page2 = new QWidget(this); QVBoxLayout *f2 = new QVBoxLayout(page2); f2->setContentsMargins(8, 6, 8, 6);
+		QHBoxLayout *cbRow = new QHBoxLayout();
+		cbRow->addWidget(new QLabel("界面美化:", page2));
 		m_enableCardUI = new QCheckBox("启用卡片背景 (关闭直接透出 Mica)", page2);
 		m_enableCardUI->setChecked(m_data->enableCardUI);
-		f2->addRow("界面美化:", m_enableCardUI);
+		// CJK 经字体回退渲染, 实际宽度大于 sizeHint 报告值: 按字体度量实测最小宽度, 防截断
+		{ QFontMetrics cfm(m_enableCardUI->font()); m_enableCardUI->setMinimumWidth(cfm.horizontalAdvance(m_enableCardUI->text()) + 48); }
+		cbRow->addWidget(m_enableCardUI);
+		cbRow->addStretch(1);
+		f2->addLayout(cbRow);
 		m_stack->addWidget(page2);
 
 		QWidget *page3 = new QWidget(this); QFormLayout *f3 = new QFormLayout(page3); f3->setContentsMargins(8, 6, 8, 6);
@@ -336,6 +345,7 @@ class SettingsDialog : public MicaDialog {
 		m_archiveList = new QListWidget(page4); m_archiveList->setFrameShape(QFrame::NoFrame);
 		f4->addWidget(m_archiveList, 1);
 		stripSelectionHighlight(m_archiveList); // 只读展示: 去掉选中高亮
+		m_archiveList->setFocusPolicy(Qt::NoFocus); // 只读展示: 无焦点高亮
 		QHBoxLayout *archBtns = new QHBoxLayout();
 		QPushButton *delBtn = makeBtn("删除选中", page4);
 		QPushButton *clearBtn = makeBtn("清除全部", page4);
@@ -361,7 +371,10 @@ class SettingsDialog : public MicaDialog {
 		btns->addWidget(saveBtn); btns->addWidget(cancelBtn); btns->addWidget(applyBtn);
 		root->addLayout(btns);
 		
-		const QSize sz = sizeHint(); resize(qMax(950, sz.width()), qMax(700, sz.height())); m_navList->setCurrentRow(0);
+		// 窗口下限取布局最小尺寸 (minimumSizeHint), 保证 "界面美化" 复选框最小宽度不被压缩截断
+		const QSize sz = sizeHint(); const QSize minSz = minimumSizeHint();
+		setMinimumSize(minSz.width() > sz.width() || minSz.height() > sz.height() ? minSz : sz);
+		resize(qMax(qMax(sz.width(), minSz.width()), 950), qMax(qMax(sz.height(), minSz.height()), 700)); m_navList->setCurrentRow(0);
 		connect(m_navList, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
 		connect(defBtn, &QPushButton::clicked, this, [this]() {
 			SettingsData d; m_refFactorSpin->setValue(d.refFactor); m_tleHardSpin->setValue(d.tleHardScale); m_memHardSpin->setValue(d.memHardScale);
@@ -439,6 +452,7 @@ class DiffWindow : public MicaDialog {
 		m_leftPane = makePane(QStringLiteral("正解输出"), leftRuns, false); m_rightPane = makePane(QStringLiteral("实际输出"), rightRuns, true);
 		split->addWidget(m_leftPane); split->addWidget(m_rightPane);
 		stripSelectionHighlight(m_leftPane); stripSelectionHighlight(m_rightPane);
+		m_leftPane->setFocusPolicy(Qt::NoFocus); m_rightPane->setFocusPolicy(Qt::NoFocus); // 只读展示: 无焦点高亮
 		split->setSizes({480, 480}); v->addWidget(split, 1);
 	}
 	void applyNoHighlight() { stripSelectionHighlight(m_leftPane); stripSelectionHighlight(m_rightPane); }
@@ -619,6 +633,7 @@ class BatchResultsDialog : public MicaDialog {
 		m_exportBtn = new QToolButton(this);
 		m_exportBtn->setText("导出");
 		m_exportBtn->setToolTip("主点击: 保存到记录目录并在文件资源管理器中定位; 下拉: 另存到自定义位置");
+		m_exportBtn->setFocusPolicy(Qt::NoFocus);
 		m_exportBtn->setMinimumWidth(70);
 		m_exportBtn->setPopupMode(QToolButton::MenuButtonPopup);
 		QMenu *exportMenu = new QMenu(this);
@@ -637,6 +652,7 @@ class BatchResultsDialog : public MicaDialog {
 		m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
 		m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
 		stripSelectionHighlight(m_tree); // 只读展示: 去掉选中高亮
+		m_tree->setFocusPolicy(Qt::NoFocus); // 只读展示: 无焦点高亮
 		
 		// ★ 题目列增宽，得分列减宽
 		m_tree->setColumnWidth(0, 360); 
@@ -870,6 +886,7 @@ class MicaWindow : public QMainWindow {
 		m_fullLog = new QTextEdit(this); m_fullLog->setReadOnly(true); m_fullLog->setLineWrapMode(QTextEdit::NoWrap);
 		m_fullLog->setAttribute(Qt::WA_TranslucentBackground);
 		m_fullLog->setAutoFillBackground(false);
+		m_briefLog->setFocusPolicy(Qt::NoFocus); m_fullLog->setFocusPolicy(Qt::NoFocus); // 只读日志: 无焦点高亮
 		
 		m_logTabs->addTab(m_briefLog, "运行日志");
 		m_logTabs->addTab(m_fullLog, "完整日志");
