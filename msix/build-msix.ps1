@@ -2,7 +2,7 @@
 param(
     [string]$OutputDir,
     [string]$IdentityPublisher = "CN=Kevin-6871",
-    [string]$IdentityName = "MB.Evaluator",
+    [string]$IdentityName = "KJudger",
     [string]$Version = "1.0.1.0",
     [switch]$SkipBuild,
     [switch]$VerboseLog
@@ -33,7 +33,7 @@ if (-not $SkipBuild) {
     New-Item -ItemType Directory -Force $BuildDir | Out-Null
     Push-Location $BuildDir
     try {
-        # MSIX 容器内安装目录只读, 数据根固定为 %LOCALAPPDATA%\<appId>\ (DATA_ROOT=appdata 注入 MBOJ_DATA_ROOT_APPDATA 宏)
+        # MSIX 容器内安装目录只读, 数据根固定为 %LOCALAPPDATA%\<appId>\ (DATA_ROOT=appdata 注入 KJUDGER_DATA_ROOT_APPDATA 宏)
         Invoke-Silent -sb { & "$QtBin\qmake.exe" ..\QT.pro "CONFIG+=release" "CONFIG+=qtquickcompiler" "DATA_ROOT=appdata" } -err "qmake 失败"
         $jom = Join-Path $QtBin "jom.exe"
         if (Test-Path $jom) { Invoke-Silent -sb { & $jom /J4 } -err "jom 失败" }

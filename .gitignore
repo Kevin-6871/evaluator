@@ -4,10 +4,10 @@ build/
 *.pro.user
 .opencode/
 agent-use/
-mboj_config.json
+kjudger_config.json
 rele/
 pack/
-evaluator_work_*/
+kjudger_work_*/
 hellomain.cpp
 TODO.txt
 build_release/

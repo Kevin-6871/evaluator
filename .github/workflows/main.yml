@@ -88,16 +88,16 @@ jobs:
         shell: pwsh
         run: |
           $releaseDir = "$env:RELEASE_DIR"
-          $targetExe = "evaluator.exe"
-          # 重命名 QT.exe -> evaluator.exe
+          $targetExe = "KJudger.exe"
+          # 重命名 QT.exe -> KJudger.exe
           Rename-Item -Path (Join-Path $releaseDir "$env:EXE_NAME") -NewName $targetExe -Force
 
           # 创建 zip 压缩包
-          $zipFile = "evaluator-windows-x64.zip"
+          $zipFile = "KJudger-windows-x64.zip"
           Compress-Archive -Path "$releaseDir\*" -DestinationPath $zipFile -CompressionLevel Optimal -Force
 
           # 创建 7z 压缩包 (使用 7z 命令行)
-          $7zFile = "evaluator-windows-x64.7z"
+          $7zFile = "KJudger-windows-x64.7z"
           # 检查 7z.exe 路径 (通常在 Program Files 或已被加入 PATH)
           $7zPath = (Get-Command 7z -ErrorAction SilentlyContinue).Source
           if (-not $7zPath) {

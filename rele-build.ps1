@@ -126,7 +126,7 @@ Write-Host "[信息] 发布目录: $ReleaseDir" -ForegroundColor Cyan
 if (Test-Path $BuildDir) { Remove-Item -Recurse -Force $BuildDir -ErrorAction SilentlyContinue }
 if (Test-Path $ReleaseDir) {
     # 清理时保留评测记录目录与便携配置, 避免部署覆盖用户的评测记录
-    Get-ChildItem -Path $ReleaseDir -Force | Where-Object { $_.Name -ne 'testresult' -and $_.Name -ne 'mboj_config.json' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -Path $ReleaseDir -Force | Where-Object { $_.Name -ne 'testresult' -and $_.Name -ne 'kjudger_config.json' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # ==========================================================
@@ -198,7 +198,7 @@ try {
         Copy-Item -Path $zstdSrc -Destination (Join-Path $ReleaseDir $LibZStdName) -Force
         Write-Host "[信息] 已复制 $zstdSrc -> $ReleaseDir\$LibZStdName" -ForegroundColor Cyan
     } else {
-        Write-Host "[警告] 未找到 $LibZStdName (候选路径均不存在), 记录将不压缩为 .mbz" -ForegroundColor Yellow
+        Write-Host "[警告] 未找到 $LibZStdName (候选路径均不存在), 记录将不压缩为 .zstd" -ForegroundColor Yellow
     }
 } finally {
     Pop-Location

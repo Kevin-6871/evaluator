@@ -11,6 +11,6 @@ win32: {
 }
 # 数据根目录编译期开关: qmake ... DATA_ROOT=appdata 时把可写数据根固定到 %LOCALAPPDATA%\<appId>\
 # (MSIX 容器内安装目录只读, 全部可写数据须落此处); 默认 (DATA_ROOT=local/不传) 保持本地开发行为, 容器探测兜底。
-equals(DATA_ROOT, appdata): DEFINES += MBOJ_DATA_ROOT_APPDATA
+equals(DATA_ROOT, appdata): DEFINES += KJUDGER_DATA_ROOT_APPDATA
 DEFINES += QT_WIDGETS_HIGHDPI
 TRANSLATIONS += QT_zh_CN.ts

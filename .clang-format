@@ -1,4 +1,4 @@
-# MB 评测器代码风格 (Allman / Tab=4 / 不自动折行)
+# KJudger 代码风格 (Allman / Tab=4 / 不自动折行)
 # 生成/维护: 见 claude.md「代码风格」与 implementation_plan.md §10
 BasedOnStyle: LLVM
 BreakBeforeBraces: Allman

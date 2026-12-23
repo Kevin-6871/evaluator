@@ -1,10 +1,10 @@
-# AGENTS — MB 评测器协作约定
+# AGENTS — KJudger 协作约定
 
 **改代码前先读本文档。** 原则：本文档只记录"无法用命令重新获取"的信息——约定、口径、陷阱、用户习惯；目录结构、命令参数、提交风格等一律现查（`ls src/`、`Get-Content rele-build.ps1`、`git log`），不在此复述，避免文档漂移。
 
 ## 项目一句话
 
-Qt6 Windows 本地 C++ OJ 评测器：多组/批量数据评测，Job Object 双时限判题（CPU 软限 + 墙钟硬限），参考机因子折算 OJ 用时，结果自动存档（zstd `.mbz`），可打 MSIX。
+Qt6 Windows 本地 C++ OJ 评测器：多组/批量数据评测，Job Object 双时限判题（CPU 软限 + 墙钟硬限），参考机因子折算 OJ 用时，结果自动存档（zstd `.zstd`），可打 MSIX。
 
 ## 用户习惯（协作风格）
 
@@ -32,7 +32,7 @@ Qt6 Windows 本地 C++ OJ 评测器：多组/批量数据评测，Job Object 双
 - **TLE 兜底**：TLE 点 OJ 时长按 `max(CPU 折算, OJ 时限)`；CPU 列保留实测（阻塞程序记 0）。
 - **测试点自然序**：取最后一个 `-`/`_` 后数字段，忽略尾部 `*N/@N`。
 - **批量夹具**：`batch_samples` 输入驱动忙碌预热（各点 20~45ms 互不相同，保证计时可观测）；TLE 点为输入驱动超时；调整时保持 OJ 折算后远低于默认 1000ms。
-- **记录系统**：普通 `testresult/<源文件baseName>-<随机>/`，批量 `batch_<yyyyMMdd_hhmmss>/`（选手套层、排名简表）；info/detail 各 json+md 双份，双日志（base 关键 / detail 事无巨细带时间戳，均单行 `|` 连接）；结束 zstd 压缩 `.mbz`（自定义头，DLL 缺失则保留未压缩目录）；回放按 `info.json.mode` 分发。
+- **记录系统**：普通 `testresult/<源文件baseName>-<随机>/`，批量 `batch_<yyyyMMdd_hhmmss>/`（选手套层、排名简表）；info/detail 各 json+md 双份，双日志（base 关键 / detail 事无巨细带时间戳，均单行 `|` 连接）；结束 zstd 压缩 `.zstd`（标准 zstd 流，DLL 缺失则保留未压缩目录）；回放按 `info.json.mode` 分发。
 - **校准**：4 域 QPC（专用高优先级线程 + 默认绑核 0 + 机器级预热 + 多时长中位数）；`GetThreadTimes` 仅兜底。
 
 ## 环境与陷阱

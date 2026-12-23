@@ -116,7 +116,7 @@ static QString makeWorkDir()
 	// (myd::writableDataRoot() 仅在检测到 MSIX 容器时返回非空, 否则空串)
 	const QString dataRoot = myd::writableDataRoot();
 	if (!dataRoot.isEmpty()) {
-		const QString local = dataRoot + "evaluator_work_" + suffix;
+		const QString local = dataRoot + "kjudger_work_" + suffix;
 		if (QDir().mkpath(local)) {
 			QFile probe(local + "/.w");
 			if (probe.open(QIODevice::WriteOnly)) {
@@ -127,7 +127,7 @@ static QString makeWorkDir()
 		}
 	}
 	if (QCoreApplication::instance()) {
-		const QString local = QCoreApplication::applicationDirPath() + "/evaluator_work_" + suffix;
+		const QString local = QCoreApplication::applicationDirPath() + "/kjudger_work_" + suffix;
 		if (QDir().mkpath(local)) {
 			QFile probe(local + "/.w");
 			if (probe.open(QIODevice::WriteOnly)) {
@@ -138,10 +138,10 @@ static QString makeWorkDir()
 		}
 	}
 	{
-		const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/evaluator_work_" + suffix;
+		const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/kjudger_work_" + suffix;
 		if (QDir().mkpath(appData)) return appData + "/";
 	}
-	const QString tmp = QDir::tempPath() + "/evaluator_fallback/"; QDir().mkpath(tmp); return tmp;
+	const QString tmp = QDir::tempPath() + "/kjudger_fallback/"; QDir().mkpath(tmp); return tmp;
 }
 
 EvaluatorCore::EvaluatorCore(const QString &exeDir, QObject *parent) : QObject(parent), m_exeDir(exeDir), m_testDir(makeWorkDir()), m_wrapperReady(false), m_wrapperCore(-2), m_wrapperCpuLimitMs(-1.0), m_wrapperWallLimitMs(-1.0) {}

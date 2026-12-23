@@ -1,4 +1,4 @@
-# MB 评测器 (OJ Evaluator)
+# KJudger (OJ Evaluator)
 
 <p align="center"><b>基于 Qt6 的 Windows 本地 C++ OJ 评测器</b>：多组数据评测 · 批量选手评测 · 评测记录存档 · Job Object 双时限判题</p>
 
@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/C++-17-005C9F.svg" alt="C++17">
 </p>
 
-MB 评测器对单个 C++ 源文件（或批量选手目录）执行多组数据评测：逐测试点输出 CPU/OJ 用时、峰值内存与 AC/WA/TLE/MLE 判定，以自适应表格汇总并给出综合评价；评测结果自动存档（zstd 压缩 `.mbz`）并可双击回放；支持 MSIX 容器化分发。
+KJudger对单个 C++ 源文件（或批量选手目录）执行多组数据评测：逐测试点输出 CPU/OJ 用时、峰值内存与 AC/WA/TLE/MLE 判定，以自适应表格汇总并给出综合评价；评测结果自动存档（zstd 压缩 `.zstd`）并可双击回放；支持 MSIX 容器化分发。
 
 ## 目录
 
@@ -34,7 +34,7 @@ MB 评测器对单个 C++ 源文件（或批量选手目录）执行多组数据
 - **内存动态限制**：`JOB_OBJECT_LIMIT_JOB_MEMORY` 硬线动态约束，峰值经 `PeakJobMemoryUsed` 一次性测量判 MLE。
 - **参考机折算**：`refFactor = IPC × GHz`（默认 3），经整型/浮点/内存/分支 4 域 QPC 校准得速度因子，本地 CPU 时间折算 OJ 预估用时。
 - **得分口径**：用例名可带 `*倍率(>1)` / `@权重(>0)` 显式规定得分；未规定时按均分口径（每测试点 `100/测试点数`），详情与报告标注"(均分)"。
-- **评测记录系统**：逐评测自动存档（info/detail 双格式 + 双日志 + 源码 + 逐点输入输出），zstd 压缩 `.mbz`，设置内记录管理双击回放。
+- **评测记录系统**：逐评测自动存档（info/detail 双格式 + 双日志 + 源码 + 逐点输入输出），zstd 压缩 `.zstd`，设置内记录管理双击回放。
 - **差异比较**：评测详情 → 单测试点左右分栏，按词对齐 LCS 着色（正解独有红 / 实际独有绿）。
 - **Mica 界面**：Windows 11 Mica 背景 + 半透卡片，浅色/深色自适应；高 DPI 下自绘 Fluent 控件完整渲染。
 - **独立 selftest**：静态链接内嵌用例的 `selftest.exe` 可脱离 GUI 回归全链路。
@@ -76,9 +76,9 @@ aaa-100.in aaa_100.out    # 最多 100 组
 | 评测参数 | 参考机因子、TLE/MEM 硬线比例、**编译器路径**（留空时从 PATH 自动发现 g++.exe，输入框下实时显示发现位置） |
 | 界面美化 | 卡片背景开关（关闭直接透出 Mica） |
 | 热键 | 开始评测 (F5) / 浏览文件 (Ctrl+O) / 打开设置 (Ctrl+,) |
-| 记录管理 | 枚举 `testresult/*`：双击打开评测详情（`.mbz` 自动解压到临时目录）、删除选中 / 清除全部 / 打开记录文件夹 |
+| 记录管理 | 枚举 `testresult/*`：双击打开评测详情（`.zstd` 自动解压到临时目录）、删除选中 / 清除全部 / 打开记录文件夹 |
 
-配置持久化到 `./mboj_config.json`（当前目录不可写时回退 `%AppData%`，双写镜像、取较新者同步）。
+配置持久化到 `./kjudger_config.json`（当前目录不可写时回退 `%AppData%`，双写镜像、取较新者同步）。
 
 ### 评测详情与差异
 
@@ -102,11 +102,11 @@ testresult/
    ├─ src/                   # 源文件 (批量: src/<选手名>/)
    ├─ io/                    # 逐测试点 expected.in/expected.out/actual.out + case.json/case.md
    ├─ ranking.md             # 仅批量模式: 排名简表
-└─ aplusb-459224.mbz            # 结束时 zstd 压缩 (自定义 MBOJMBZ1 头 + zstd 流); 成功后删未压缩目录
+└─ aplusb-459224.zstd           # 结束时 zstd 压缩 (标准 zstd 流, 不兼容旧格式); 成功后删未压缩目录
 ```
 
 - 批量模式题名 `batch_<yyyyMMdd_hhmmss>`，`io/` 按选手名套层、测试点文件名前加题名；普通/批量结构不混用，回放按 `info.json.mode` 分发。
-- 运行目录缺少 `libzstd.dll` 时不产 `.mbz`，保留未压缩目录并日志提示（构建脚本已自动随附 DLL）。
+- 运行目录缺少 `libzstd.dll` 时不产 `.zstd`，保留未压缩目录并日志提示（构建脚本已自动随附 DLL）。
 
 ## 判定与计时模型
 
@@ -130,8 +130,8 @@ pwsh -NoProfile -File msix\build-msix.ps1        # 完整构建 (固定 DATA_ROO
 pwsh -NoProfile -File msix\build-msix.ps1 -SkipBuild
 ```
 
-- 产物 `msix/out/MB.Evaluator.msix`（自签证书存 `msix/certs/`）；安装 `Add-AppxPackage -ForceApplicationShutdown <msix>` 并信任证书。
-- 容器内写盘重定向 `%LOCALAPPDATA%\<appId>\`（`testresult/` 与 `mboj_config.json`）；安装目录只读。
+- 产物 `msix/out/KJudger.msix`（自签证书存 `msix/certs/`）；安装 `Add-AppxPackage -ForceApplicationShutdown <msix>` 并信任证书。
+- 容器内写盘重定向 `%LOCALAPPDATA%\<appId>\`（`testresult/` 与 `kjudger_config.json`）；安装目录只读。
 - 已知限制：MSIX 默认禁止创建外部进程，容器内运行外部 g++ 需 `runFullTrust` 放行且不符合 Store 审核；单机非容器场景无碍。
 
 ## 构建
@@ -143,7 +143,7 @@ pwsh -NoProfile -File msix\build-msix.ps1 -SkipBuild
 pwsh -NoProfile -File rele-build.ps1 -OutputDir '<绝对路径>' -DataRoot local -VerboseLog
 ```
 
-- 远端 CI：推 `v*` tag（或 workflow_dispatch）触发 MSVC 2022 + Qt 6.8.2 构建，产出 `evaluator.exe` 的 zip/7z 与 GitHub Release（正文读仓库根 `explain.txt`）。
+- 远端 CI：推 `v*` tag（或 workflow_dispatch）触发 MSVC 2022 + Qt 6.8.2 构建，产出 `KJudger.exe` 的 zip/7z 与 GitHub Release（正文读仓库根 `explain.txt`）。
 - 本地 MinGW 快速迭代：g++ 直接编译 `src/` 下各模块（详见 AGENTS.md「构建」节）。
 
 ## 目录结构
@@ -154,7 +154,7 @@ src/                  源码 (UTF-8 无 BOM, CRLF, Tab 缩进, myd:: 命名空�
   evaluator.cpp/.hpp  编译/运行/判题核心 (Job Object 双时限, 信号驱动, 与 GUI 解耦)
   md.cpp/.hpp         OJTimer 4 域校准 (QPC 高分辨 + 专用高优先级线程 + 绑核)
   difftool.cpp/.hpp   按词 LCS 差异算法 (纯 QtCore 可单测)
-  record.cpp/.hpp     评测记录系统 (testresult 布局 / .mbz 压缩 / 回放)
+  record.cpp/.hpp     评测记录系统 (testresult 布局 / .zstd 压缩 / 回放)
   pipe_protocol.cpp   评测子进程通讯协议
   paths.hpp           可写路径统一入口 (MSIX 容器重定向 %LOCALAPPDATA%\<appId>)
 QT.pro                qmake 工程

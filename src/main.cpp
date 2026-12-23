@@ -250,8 +250,10 @@ struct SettingsData {
 };
 
 // MSIX 容器内应用目录与当前目录均不可写, 便携配置改放数据根目录
-static QString settingsPortablePath() { return (myd::writableDataRoot().isEmpty() ? QDir::currentPath() : myd::writableDataRoot()) + "/mboj_config.json"; }
-static QString settingsAppDataPath() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mboj_config.json"; }
+static QString settingsPortablePath() { return (myd::writableDataRoot().isEmpty() ? QDir::currentPath() : myd::writableDataRoot()) + "/kjudger_config.json"; }
+static QString settingsAppDataPath() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/kjudger_config.json"; }
+static QString settingsLegacyPortablePath() { return (myd::writableDataRoot().isEmpty() ? QDir::currentPath() : myd::writableDataRoot()) + "/mboj_config.json"; }
+static QString settingsLegacyAppDataPath() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mboj_config.json"; }
 
 static double settingsSavedAtOf(const QString &path) {
 	QFile f(path); if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return -1.0;
@@ -264,6 +266,10 @@ static SettingsData loadSettings() {
 	SettingsData d; QStringList cands;
 	if (QFileInfo::exists(settingsPortablePath())) cands << settingsPortablePath();
 	if (QFileInfo::exists(settingsAppDataPath())) cands << settingsAppDataPath();
+	if (cands.isEmpty()) { // 一次性迁移: 新文件名均无配置时回退旧版 mboj_config.json
+		if (QFileInfo::exists(settingsLegacyPortablePath())) cands << settingsLegacyPortablePath();
+		if (QFileInfo::exists(settingsLegacyAppDataPath())) cands << settingsLegacyAppDataPath();
+	}
 	QString best; double bestT = -1.0;
 	for (const QString &c : cands) { const double t = settingsSavedAtOf(c); if (t > bestT) { bestT = t; best = c; } }
 	if (best.isEmpty()) return d;
@@ -289,6 +295,9 @@ static void saveSettings(const SettingsData &d) {
 	QFile pf(settingsPortablePath()); if (pf.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) { pf.write(ba); pf.close(); primaryOk = true; }
 	if (!primaryOk) { QFile af(settingsAppDataPath()); QDir().mkpath(QFileInfo(settingsAppDataPath()).absolutePath()); if (af.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) { af.write(ba); af.close(); } }
 	else { QFile af(settingsAppDataPath()); QDir().mkpath(QFileInfo(settingsAppDataPath()).absolutePath()); if (af.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) { af.write(ba); af.close(); } }
+	// 迁移收尾: 新文件名写入成功后清理旧版配置文件 (一次性)
+	QFile::remove(settingsLegacyPortablePath());
+	QFile::remove(settingsLegacyAppDataPath());
 }
 
 
@@ -394,7 +403,7 @@ class SettingsDialog : public MicaDialog {
 
 		// 页面 4: 记录管理 (枚举 testresult/*, 删除/清除, 打开记录文件夹)
 		QWidget *page4 = new QWidget(this); QVBoxLayout *f4 = new QVBoxLayout(page4); f4->setContentsMargins(8, 6, 8, 6);
-		QLabel *archTip = new QLabel(QStringLiteral("双击打开评测详情; .mbz 会先解压到临时目录再重建。"), page4); f4->addWidget(archTip);
+		QLabel *archTip = new QLabel(QStringLiteral("双击打开评测详情; .zstd 会先解压到临时目录再重建。"), page4); f4->addWidget(archTip);
 		m_archiveList = new QListWidget(page4); m_archiveList->setFrameShape(QFrame::NoFrame);
 		f4->addWidget(m_archiveList, 1);
 		stripSelectionHighlight(m_archiveList); // 只读展示: 去掉选中高亮
@@ -454,7 +463,7 @@ class SettingsDialog : public MicaDialog {
 		for (const myd::record::ArchiveEntry &e : es) {
 			QListWidgetItem *it = new QListWidgetItem(QStringLiteral("%1   [%2] %3").arg(e.name).arg(e.mode == "batch" ? "批量" : "普通").arg(e.status));
 			it->setData(Qt::UserRole, e.path);
-			it->setData(Qt::UserRole + 1, e.isMbz);
+			it->setData(Qt::UserRole + 1, e.isZstd);
 			m_archiveList->addItem(it);
 		}
 		if (m_archiveList->count() == 0) {
@@ -663,7 +672,7 @@ static QString buildHtmlReport(const QString &title, const QVector<BatchContesta
 		}
 	}
 
-	out += "<footer>由 MB 评测器生成 · OJ(ms) 为参考机折算预估用时 · 判定: AC 正确 / WA 答案错误 / TLE-CPU CPU超时 / TLE-WALL 墙钟超时 / MLE 内存超限 / CE 编译错误 / RE 运行错误</footer>\n";
+	out += "<footer>由 KJudger生成 · OJ(ms) 为参考机折算预估用时 · 判定: AC 正确 / WA 答案错误 / TLE-CPU CPU超时 / TLE-WALL 墙钟超时 / MLE 内存超限 / CE 编译错误 / RE 运行错误</footer>\n";
 	out += "</body>\n</html>\n";
 	return out;
 }
@@ -861,11 +870,11 @@ void SettingsDialog::openSelectedArchiveDetail()
 	if (!it || !(it->flags() & Qt::ItemIsEnabled)) return;
 	const QString path = it->data(Qt::UserRole).toString();
 	if (path.isEmpty()) return;
-	const bool isMbz = it->data(Qt::UserRole + 1).toBool();
+	const bool isZstd = it->data(Qt::UserRole + 1).toBool();
 	QString recordDir = path;
 	QString tempDir;
-	if (isMbz) {
-		recordDir = myd::record::openArchive(path, QStringLiteral("mboj_archive"));
+	if (isZstd) {
+		recordDir = myd::record::openArchive(path, QStringLiteral("kj_archive"));
 		if (recordDir.isEmpty()) { QMessageBox::warning(this, "打开归档", "归档损坏或缺少 zstd, 无法解压。"); return; }
 		tempDir = QFileInfo(recordDir).absolutePath();
 	}
@@ -884,7 +893,7 @@ void SettingsDialog::openSelectedArchiveDetail()
 
 // ==================== 记录收尾 worker (独立 QThread, 不阻塞 batchFinished) ====================
 // 在 GUI 线程收到 batchFinished 后由 MicaWindow 创建并 moveToThread; run() 在工作线程执行
-// record::finish (落定数据文件) + record::compressToMbz (zstd 压缩), 结果存入成员,
+// record::finish (落定数据文件) + record::compressToZstd (zstd 压缩), 结果存入成员,
 // 经 QThread::finished (GUI 线程) 读回。纯 QObject, 无 Q_OBJECT, 避免新增 moc 目标。
 class RecordCompressor : public QObject {
   public:
@@ -894,7 +903,7 @@ class RecordCompressor : public QObject {
 	void run() {
 		if (!m_s) { m_compressedOk = false; QThread::currentThread()->quit(); return; }
 		myd::record::finish(*m_s, m_results, m_compileOut, m_wrapperOut);
-		m_archive = myd::record::compressToMbz(*m_s);
+		m_archive = myd::record::compressToZstd(*m_s);
 		m_recordDir = m_s->root();
 		m_compressedOk = !m_archive.isEmpty();
 		QThread::currentThread()->quit();
@@ -913,7 +922,7 @@ class RecordCompressor : public QObject {
 class MicaWindow : public QMainWindow {
   public:
 	MicaWindow(QWidget *parent = nullptr) : QMainWindow(parent) {
-		setWindowTitle("MB 评测器"); resize(1100, 800); setAttribute(Qt::WA_TranslucentBackground); setAttribute(Qt::WA_OpaquePaintEvent, false); m_settings = loadSettings();
+		setWindowTitle("KJudger"); resize(1100, 800); setAttribute(Qt::WA_TranslucentBackground); setAttribute(Qt::WA_OpaquePaintEvent, false); m_settings = loadSettings();
 		QWidget *central = new QWidget(this); setCentralWidget(central); 
 		central->setAttribute(Qt::WA_TranslucentBackground);
 		central->setAutoFillBackground(false);
@@ -1194,7 +1203,7 @@ class MicaWindow : public QMainWindow {
 			ts.flush();
 		}
 		closeRecordLogs();
-		// compressToMbz 已删除未压缩目录但 base.log/detail.log 被日志句柄占用未能删除; 句柄释放后再清理一次
+		// compressToZstd 已删除未压缩目录但 base.log/detail.log 被日志句柄占用未能删除; 句柄释放后再清理一次
 		if (compressedOk && !recordDir.isEmpty())
 		{
 			QDir(recordDir).removeRecursively();
@@ -1385,7 +1394,7 @@ class MicaWindow : public QMainWindow {
 		else { m_batchResultsDialog = new BatchResultsDialog("评测详情", m_batchResults, this); connect(m_batchResultsDialog, &BatchResultsDialog::destroyed, this, [this]() { m_batchResultsDialog = nullptr; }); m_batchResultsDialog->show(); }
 		m_runBtn->setEnabled(!m_batchBaseDir.isEmpty() || !m_currentSource.isEmpty());
 
-		// 收尾: 独立 QThread worker 做 record::finish + compressToMbz (不阻塞详情弹窗)
+		// 收尾: 独立 QThread worker 做 record::finish + compressToZstd (不阻塞详情弹窗)
 		if (m_recordSession) {
 			const QString wrapperOut = m_activeCore ? m_activeCore->lastWrapperOut() : QString();
 			m_recordCompressor = new RecordCompressor(m_recordSession.get(), results, output, wrapperOut);

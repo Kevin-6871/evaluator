@@ -2,7 +2,7 @@
 ; 有关创建INNO安装脚本文件的详细信息，请参阅相关文档！
 ; 仅限非商业用途.
 
-#define MyAppName "evaluator"
+#define MyAppName "KJudger"
 #define MyAppVersion "1.0.1"
 #define MyAppPublisher "Kevin-6871"
 #define MyAppURL "https://github.com/Kevin-6871/"

@@ -10,14 +10,14 @@
 namespace myd
 {
 	// 可写数据根目录 (统一入口):
-	//   编译期开关 MBOJ_DATA_ROOT_APPDATA (由 qmake DATA_ROOT=appdata 注入):
+	//   编译期开关 KJUDGER_DATA_ROOT_APPDATA (由 qmake DATA_ROOT=appdata 注入):
 	//     直接返回 %LOCALAPPDATA%\<appId>\ (QStandardPaths::AppLocalDataLocation, 包内 Qt 自动补包隔离前缀)。
 	//     MSIX 打包运行与"想落 LOCALAPPDATA"的发布构建均走此分支。
 	//   宏外 (默认本地开发): 仅当检测到 MSIX 容器 (EXTENDED_PLUGIN_DLLS 存在) 时返回 %LOCALAPPDATA%\<appId>\,
 	//     否则返回空串, 调用方继续使用原来的应用目录 / 当前目录等可写路径 (本地开发零回归)。
 	inline QString writableDataRoot()
 	{
-#ifdef MBOJ_DATA_ROOT_APPDATA
+#ifdef KJUDGER_DATA_ROOT_APPDATA
 		const QString local = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
 		if (local.isEmpty())
 			return QString();

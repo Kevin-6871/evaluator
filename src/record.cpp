@@ -567,7 +567,7 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 
 #ifdef Q_OS_WIN
 	// 动态加载 zstd (D1): MSVC 侧无导入库, MinGW 侧 Qt 目录已含 DLL。
-	// 缺失时 compressToMbz 返回空串 (不压缩, 保留原目录)。
+	// 缺失时 compressToZstd 返回空串 (不压缩, 保留原目录)。
 	struct ZstdLoader
 	{
 		HMODULE h = nullptr;
@@ -608,12 +608,11 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 		}
 	};
 
-	QString compressToMbz(Session &s)
+	QString compressToZstd(Session &s)
 	{
 		const QString dir = s.root(); // 形如 <数据根>/testresult/<testName>-<rand>/ (注意行尾勿加反斜杠, 否则 // 注释吞掉下一行)
 		const QString base = dir.left(dir.size() - 1); // 去掉结尾 /
-		const QString mbzPath = base + ".mbz";
-		const QString name = QFileInfo(base).fileName();
+		const QString zstdPath = base + ".zstd";
 	// Binary 4-byte int32 writer (must match openArchive's binary read)
 	auto appendI32 = [](QByteArray &b, qint32 v)
 	{
@@ -623,7 +622,7 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 	};
 
 
-		// 收集目录内全部文件 (相对路径), 排除 .mbz 与 result.html (D3)
+		// 收集目录内全部文件 (相对路径), 排除 .zstd 与 result.html (D3)
 		QStringList relPaths;
 		{
 			QDir d(dir);
@@ -636,9 +635,9 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 					toVisit.append(rel + "/");
 				else
 				{
-					if (e.fileName().endsWith(".mbz"))
+					if (e.fileName().endsWith(".zstd"))
 						continue;
-					// result.html 不进 .mbz (D3), 但保留在目录内
+					// result.html 不进 .zstd (D3), 但保留在目录内
 					if (e.fileName() == "result.html")
 						continue;
 					relPaths.append(rel);
@@ -658,21 +657,12 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 		if (!z.load())
 			return QString(); // 缺 DLL: 不压缩, 保留原目录
 
-		// 关键数据文件缺失说明 finish() 未落定 (detail.json 未写), 不应压缩进 .mbz;
+		// 关键数据文件缺失说明 finish() 未落定 (detail.json 未写), 不应压缩进 .zstd;
 		// 保留原目录供排查, 避免产生"只有日志无详情"的损坏归档。
 		if (!QFileInfo::exists(dir + "detail.json"))
 			return QString();
 
-		// 打包: 自定义头 (MBOJMBZ1 + 记录名 + 生成时间 + 文件数) + zstd 流 (每文件: 相对路径 + 大小 + 内容)
-		QByteArray blob;
-		blob += "MBOJMBZ1";
-		const QByteArray nameBa = name.toUtf8();
-		appendI32(blob, nameBa.size());
-		blob += nameBa;
-		const QByteArray timeBa = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss").toUtf8();
-		appendI32(blob, timeBa.size());
-		blob += timeBa;
-		appendI32(blob, relPaths.size());
+		// 打包: 标准 zstd 流 (每文件: 相对路径 + 大小 + 内容), 无自定义头
 
 		QByteArray stream;
 		for (const QString &rel : relPaths)
@@ -696,59 +686,41 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 			return QString(); // 压缩失败, 保留原目录
 		comp = comp.left((int)n);
 
-		// 写 .mbz = 头 + zstd 流
-		QByteArray out = blob;
-		appendI32(out, comp.size());
-		out += comp;
-		QFile outF(mbzPath);
+		// 写 .zstd = 标准 zstd 流 (压缩后直接写入, 无自定义头)
+		QFile outF(zstdPath);
 		if (!outF.open(QIODevice::WriteOnly | QIODevice::Truncate))
 			return QString();
-		outF.write(out);
+		outF.write(comp);
 		outF.close();
 
-		// 成功: 删除未压缩目录; 若导出过 result.html (不进 .mbz), 保留为 .mbz 并排同级文件
+		// 成功: 删除未压缩目录; 若导出过 result.html (不进 .zstd), 保留为 .zstd 并排同级文件
 		const QString resultHtml = dir + "result.html";
 		if (QFileInfo::exists(resultHtml))
 		{
-			// <base>.mbz 的 <base>.result.html 并排保留 (供存档管理"打开报告")
-			const QString keepPath = mbzPath.left(mbzPath.size() - 4) + ".result.html";
+			// <base>.zstd 的 <base>.result.html 并排保留 (供存档管理"打开报告")
+			const QString keepPath = base + ".result.html";
 			QFile::remove(keepPath); // 先清旧, 再拷 (QFile::copy 不覆盖已存在文件)
 			QFile::copy(resultHtml, keepPath);
 		}
 		QDir(dir).removeRecursively();
-		return mbzPath;
+		return zstdPath;
 	}
 
-	QString openArchive(const QString &mbzPath, const QString &tempRootPrefix)
+	QString openArchive(const QString &zstdPath, const QString &tempRootPrefix)
 	{
-		if (mbzPath.isEmpty() || !QFileInfo::exists(mbzPath))
+		if (zstdPath.isEmpty() || !QFileInfo::exists(zstdPath))
 			return QString();
-		QFile f(mbzPath);
+		QFile f(zstdPath);
 		if (!f.open(QIODevice::ReadOnly))
 			return QString();
 		const QByteArray all = f.readAll();
 		f.close();
 
-		// 解析头
-		int off = 0;
-		auto rd32 = [&all, &off]() -> qint32 {
-			if (off + 4 > (int)all.size())
-				return -1;
-			qint32 v;
-			memcpy(&v, all.constData() + off, 4);
-			off += 4;
-			return v;
-		};
-		if (all.size() < 8 || memcmp(all.constData(), "MBOJMBZ1", 8) != 0)
-			return QString(); // 非本格式
-		off = 8;
-		const qint32 nameLen = rd32(); if (nameLen < 0) return QString();
-		const QByteArray nameBa(all.constData() + off, nameLen); off += nameLen;
-		const qint32 timeLen = rd32(); if (timeLen < 0) return QString();
-		off += timeLen;
-		const qint32 fileCount = rd32(); if (fileCount < 0) return QString();
-		const qint32 zstdLen = rd32(); if (zstdLen < 0) return QString();
-		const QByteArray zstdStream(all.constData() + off, qMin(zstdLen, all.size() - off)); off += zstdLen;
+		// 校验标准 zstd 流魔数, 旧自定义头格式不兼容
+		static const unsigned char zstdMagic[4] = { 0x28, 0xb5, 0x2f, 0xfd };
+		if (all.size() < 4 || memcmp(all.constData(), zstdMagic, 4) != 0)
+			return QString(); // 非标准 zstd 流
+		const QByteArray zstdStream = all;
 
 		ZstdLoader z;
 		if (!z.load())
@@ -765,10 +737,10 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 		raw = raw.left((int)dec);
 
 		// 解析自描述条目 (每文件: 相对路径长度 + 相对路径 + 内容长度 + 内容)
-		const QString outDir = QCoreApplication::applicationDirPath() + "/mboj_extract_" + QString::number(QRandomGenerator::global()->bounded(100000, 999999));
+		const QString outDir = QCoreApplication::applicationDirPath() + "/kj_extract_" + QString::number(QRandomGenerator::global()->bounded(100000, 999999));
 		const bool mk1 = QDir().mkpath(outDir);
 		int p = 0;
-		for (int i = 0; i < fileCount; ++i)
+		while (p + 4 <= (int)raw.size())
 		{
 			if (p + 4 > (int)raw.size())
 				break;
@@ -801,7 +773,7 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 
 #else
 	// 非 Windows: zstd 压缩不可用, 返回空串 (保留未压缩目录)
-	QString compressToMbz(Session &) { return QString(); }
+	QString compressToZstd(Session &) { return QString(); }
 	QString openArchive(const QString &, const QString &) { return QString(); }
 #endif
 
@@ -814,23 +786,23 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 		QDir d(tr);
 		if (!d.exists())
 			return out;
-	// 记录以两种形态存在: 未压缩 = 目录; 已压缩 = 并排 .mbz (+ 可选 .result.html)。
-	// 只枚举 目录 与 .mbz 文件; 跳过 .result.html 等其他文件。
+	// 记录以两种形态存在: 未压缩 = 目录; 已压缩 = 并排 .zstd (+ 可选 .result.html)。
+	// 只枚举 目录 与 .zstd 文件; 跳过 .result.html 等其他文件。
 	const QFileInfoList entries = d.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot, QDir::Name);
 		for (const QFileInfo &e : entries)
 		{
 			if (e.fileName() == "." || e.fileName() == "..")
 				continue;
-		if (e.isFile() && !e.fileName().endsWith(".mbz"))
+		if (e.isFile() && !e.fileName().endsWith(".zstd"))
 			continue; // .result.html / 杂散文件不是独立记录
 			ArchiveEntry a;
 			a.path = e.absoluteFilePath();
 			a.name = e.fileName();
-			a.isMbz = e.fileName().endsWith(".mbz");
-			if (a.isMbz)
+			a.isZstd = e.fileName().endsWith(".zstd");
+			if (a.isZstd)
 			{
 				a.status = "已压缩";
-			// .mbz 的 mode 无法从并排文件读 (detail.json 在包内), 置空; 打开时按内容重建
+			// .zstd 的 mode 无法从并排文件读 (detail.json 在包内), 置空; 打开时按内容重建
 			}
 			else
 			{
@@ -875,9 +847,9 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 		if (fi.isDir())
 			return QDir(fi.absoluteFilePath()).removeRecursively();
 		bool ok = QFile::remove(fi.absoluteFilePath());
-		// .mbz 的并排 result.html 同步删除
-		if (fi.fileName().endsWith(".mbz"))
-			QFile::remove(fi.absoluteFilePath().left(fi.absoluteFilePath().size() - 4) + ".result.html");
+		// .zstd 的并排 result.html 同步删除
+		if (fi.fileName().endsWith(".zstd"))
+			QFile::remove(fi.absoluteFilePath().left(fi.absoluteFilePath().size() - 5) + ".result.html");
 		return ok;
 	}
 

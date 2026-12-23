@@ -19,7 +19,7 @@
 //     io/<题>-<idx>.expected.in / .expected.out / .actual.out
 //     io/<题>-<idx>.case.json / <题>-<idx>.case.md
 //     (若导出过) result.html
-//     <testName>.mbz  (评测完成后压缩, 仅含 io/src/info/detail/双 log, 不含 result.html)
+//     <testName>.zstd  (评测完成后压缩, 仅含 io/src/info/detail/双 log, 不含 result.html)
 //   批量/详细模式 (mode="batch"):
 //     info.json / info.md / detail.json / detail.md / ranking.md
 //     base.log / detail.log
@@ -27,10 +27,10 @@
 //     io/<人名>/<题>-<idx>.expected.in / .expected.out / .actual.out
 //     io/<人名>/<题>-<idx>.case.json / <题>-<idx>.case.md
 //     (若导出过) result.html
-//     <testName>.mbz
+//     <testName>.zstd
 //
 // 线程模型: begin/finish/writeCase 在 EvaluatorCore 工作线程或 GUI 线程调用均可;
-// compressToMbz 较重, 建议 GUI 线程收到 batchFinished 后起独立 QThread worker 执行。
+// compressToZstd 较重, 建议 GUI 线程收到 batchFinished 后起独立 QThread worker 执行。
 
 namespace myd
 {
@@ -122,29 +122,29 @@ namespace record
 	// 在 GUI 线程收尾 worker 中调用 (results 已完整)。
 	void finish(Session &s, const QVector<BatchContestantResult> &results, const QString &compileOut, const QString &wrapperOut);
 
-	// 压缩记录目录为 <testName>.mbz (自定义头 + zstd 流)。成功返回 .mbz 路径并删除未压缩目录;
+	// 压缩记录目录为 <testName>.zstd (标准 zstd 流, 不兼容旧格式)。成功返回 .zstd 路径并删除未压缩目录;
 	// 失败 (缺 libzstd.dll 等) 返回空串并保留原目录。
-	QString compressToMbz(Session &s);
+	QString compressToZstd(Session &s);
 
-	// 解压 .mbz 到临时目录, 返回目录路径 (调用方负责清理; 传空 archivePath 返回空串)。
-	QString openArchive(const QString &mbzPath, const QString &tempRootPrefix);
+	// 解压 .zstd 到临时目录, 返回目录路径 (调用方负责清理; 传空 archivePath 返回空串)。
+	QString openArchive(const QString &zstdPath, const QString &tempRootPrefix);
 
 	// 从 (解压后的) 记录目录重建结果 (按 info.json.mode 分发)。缺 expected.out 显示 "(缺)"。
 	QVector<BatchContestantResult> loadDetail(const QString &recordDir);
 
-	// 存档管理: 枚举 <数据根>/testresult/* (未压缩目录与 .mbz), 删除/清除。
+	// 存档管理: 枚举 <数据根>/testresult/* (未压缩目录与 .zstd), 删除/清除。
 	struct ArchiveEntry
 	{
 		QString name;	 // 显示名 (testName-123456 / 目录名)
 		QString path;	 // 绝对路径
-		bool isMbz;	 // true=.mbz 归档, false=未压缩目录
+		bool isZstd;	 // true=.zstd 归档, false=未压缩目录
 		QString mode;	 // single/batch
 		QString time;	 // 生成时间 (来自 info.json, 读不到则空)
 		QString status; // "已压缩"/"未压缩"/"归档损坏"
 	};
 	QStringList listArchives();				 // 返回路径列表
 	QVector<ArchiveEntry> enumerateArchives();	// 返回结构化条目 (设置页/存档管理复用)
-	bool deleteArchive(const QString &path);	 // 删除单个 (目录或 .mbz)
+	bool deleteArchive(const QString &path);	 // 删除单个 (目录或 .zstd)
 	bool clearAllArchives();					// 清除全部 testresult/*
 	QString testresultRoot();					// <数据根>/testresult/
 
