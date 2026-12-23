@@ -1217,6 +1217,7 @@ void EvaluatorCore::runGroupTask(const GroupEvalSpec &spec, const myd::cfg::Task
 			r.maxVal = tp.maxScore;
 		}
 		const int earnedInt = (int)qRound(r.earnedVal.num * 1.0 / (double)r.earnedVal.den);
+		r.score = earnedInt; // int 近似分 (详情/记录兼容; 精确值见 scoreExact)
 
 		// checker 异常: 跳过该题剩余测试点 (其他题继续)
 		if (checkerBroken && task.compare == myd::cfg::CompareMode::Testlib)
@@ -1236,6 +1237,12 @@ void EvaluatorCore::runGroupTask(const GroupEvalSpec &spec, const myd::cfg::Task
 			cm.memMB = (double)r.peakMemBytes / 1048576.0;
 			cm.score = earnedInt;
 			cm.inputFile = r.inputFile;
+			// 新格式字段 (精确分/部分分/子任务/说明)
+			cm.scoreExact = r.scoreExact;
+			cm.maxExact = r.maxExact;
+			cm.partialFraction = r.partialFraction;
+			cm.subtaskId = r.subtaskId;
+			cm.note = r.note;
 			QString inputText;
 			{
 				QFile inF(inPath);

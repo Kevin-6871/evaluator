@@ -27,6 +27,7 @@
 #include <QStandardPaths>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QDateTime>
 #include <QDialog>
 #include <QGroupBox>
@@ -601,8 +602,105 @@ static QString problemSummaryCell(const BatchProblemResult &pr) {
 	return JudgeVerdict::toString(pr.verdict) + QStringLiteral(" · ") + QString::number(pr.score) + QStringLiteral(" (") + scoreTag + QStringLiteral(")");
 }
 
+// JSON 报告 (P0): 机器可读全文, 精确分以字符串保留 ("33.3"/"100/3"); 诊断取自记录 info/detail
+static QByteArray buildJsonReport(const QVector<BatchContestantResult> &contestants, const QString &statusText, const QString &recordDir)
+{
+	QJsonObject o;
+	o["version"] = 1;
+	o["title"] = statusText;
+	QJsonObject info;
+	{
+		QFile f(recordDir + "info.json");
+		if (f.open(QIODevice::ReadOnly))
+		{
+			info = QJsonDocument::fromJson(f.readAll()).object();
+			f.close();
+		}
+	}
+	QJsonObject detail;
+	{
+		QFile f(recordDir + "detail.json");
+		if (f.open(QIODevice::ReadOnly))
+		{
+			detail = QJsonDocument::fromJson(f.readAll()).object();
+			f.close();
+		}
+	}
+	for (const char *k : { "mode", "status", "testName", "startTime", "configPath", "scoreMode" })
+		if (info.contains(QLatin1String(k))) o[QLatin1String(k)] = info.value(QLatin1String(k));
+	QJsonObject diag;
+	diag["speedFactor"] = info.value("speedFactor");
+	diag["jobSupported"] = info.value("jobSupported");
+	diag["compileOut"] = detail.value("compileOut");
+	diag["wrapperOut"] = detail.value("wrapperOut");
+	o["diagnostics"] = diag;
+
+	QJsonArray resArr;
+	for (const BatchContestantResult &cr : contestants)
+	{
+		QJsonObject cj;
+		cj["name"] = cr.name;
+		cj["found"] = cr.found;
+		QJsonArray pl;
+		for (const BatchProblemResult &pr : cr.problems)
+		{
+			QJsonObject pj;
+			pj["problem"] = pr.problemName;
+			pj["verdict"] = JudgeVerdict::toString(pr.verdict);
+			pj["score"] = pr.score;
+			if (!pr.scoreExact.isEmpty()) pj["scoreExact"] = pr.scoreExact;
+			if (!pr.comparisonModeName.isEmpty()) pj["comparisonMode"] = pr.comparisonModeName;
+			if (pr.aborted) pj["aborted"] = true;
+			if (pr.checkerFailed) pj["checkerFailed"] = true;
+			if (!pr.subtasks.isEmpty())
+			{
+				QJsonArray subs;
+				for (const SubtaskResult &st : pr.subtasks)
+				{
+					QJsonObject sj;
+					sj["id"] = st.id;
+					sj["bundled"] = st.bundled;
+					sj["earnedExact"] = st.earnedExact;
+					sj["maxExact"] = st.maxExact;
+					QJsonArray pts;
+					for (int idx : st.pointIndexes) pts.append(idx);
+					sj["points"] = pts;
+					subs.append(sj);
+				}
+				pj["subtasks"] = subs;
+			}
+			QJsonArray cs;
+			for (const TestCaseResult &tc : pr.cases)
+			{
+				QJsonObject tj;
+				tj["index"] = tc.index;
+				tj["verdict"] = JudgeVerdict::toString(tc.verdict);
+				tj["cpuMs"] = tc.cpuTimeMs;
+				tj["ojMs"] = tc.ojTimeMs;
+				tj["wallMs"] = tc.wallTimeMs;
+				tj["memMB"] = tc.peakMemBytes / 1048576.0;
+				tj["score"] = tc.score;
+				tj["inputFile"] = tc.inputFile;
+				tj["ansFile"] = tc.ansFile;
+				if (!tc.scoreExact.isEmpty()) tj["scoreExact"] = tc.scoreExact;
+				if (!tc.maxExact.isEmpty()) tj["maxExact"] = tc.maxExact;
+				if (!tc.partialFraction.isEmpty()) tj["partialFraction"] = tc.partialFraction;
+				if (tc.subtaskId > 0) tj["subtask"] = tc.subtaskId;
+				if (!tc.note.isEmpty()) tj["note"] = tc.note;
+				cs.append(tj);
+			}
+			pj["cases"] = cs;
+			pl.append(pj);
+		}
+		cj["problems"] = pl;
+		resArr.append(cj);
+	}
+	o["results"] = resArr;
+	return QJsonDocument(o).toJson(QJsonDocument::Indented);
+}
+
 // 生成自包含 HTML 报告 (浅色调、可打印、浏览器直接打开)
-static QString buildHtmlReport(const QString &title, const QVector<BatchContestantResult> &contestants, const QString &statusText) {
+static QString buildHtmlReport(const QString &title, const QVector<BatchContestantResult> &contestants, const QString &statusText, const QString &recordDir = QString()) {
 	int problemCount = 0;
 	for (const BatchContestantResult &cr : contestants) { if ((int)cr.problems.size() > problemCount) problemCount = (int)cr.problems.size(); }
 
@@ -690,6 +788,28 @@ static QString buildHtmlReport(const QString &title, const QVector<BatchContesta
 		}
 	}
 
+	// 高级诊断折叠区 (P0): 编译/wrapper 输出与评测环境, 默认收起; 不含原始 IO 正文
+	QString diagHtml;
+	if (!recordDir.isEmpty())
+	{
+		QFile df(recordDir + "detail.json");
+		if (df.open(QIODevice::ReadOnly))
+		{
+			const QJsonObject d = QJsonDocument::fromJson(df.readAll()).object();
+			df.close();
+			const auto esc = [](const QString &s) { return QString(s).toHtmlEscaped(); };
+			diagHtml += QStringLiteral("<p>speedFactor: %1 · jobSupported: %2 · status: %3</p>\n")
+				.arg(esc(QString::number(d.value("speedFactor").toDouble()))).arg(d.value("jobSupported").toBool() ? "yes" : "no").arg(esc(d.value("status").toString()));
+			const auto block = [&](const char *key, const QString &label) {
+				const QString v = d.value(QLatin1String(key)).toString();
+				if (!v.isEmpty()) diagHtml += QStringLiteral("<h4>%1</h4><pre>%2</pre>\n").arg(label, esc(v.left(20000)));
+			};
+			block("compileOut", QStringLiteral("编译输出"));
+			block("wrapperOut", QStringLiteral("wrapper 输出"));
+		}
+	}
+	if (!diagHtml.isEmpty())
+		out += QStringLiteral("<details class=\"diag\"><summary>高级诊断 (点击展开)</summary>\n%1</details>\n").arg(diagHtml);
 	out += "<footer>由 KJudger生成 · OJ(ms) 为参考机折算预估用时 · 判定: AC 正确 / WA 答案错误 / TLE-CPU CPU超时 / TLE-WALL 墙钟超时 / MLE 内存超限 / CE 编译错误 / RE 运行错误</footer>\n";
 	out += "</body>\n</html>\n";
 	return out;
@@ -715,9 +835,11 @@ class BatchResultsDialog : public MicaDialog {
 		m_exportBtn->setPopupMode(QToolButton::MenuButtonPopup);
 		QMenu *exportMenu = new QMenu(this);
 		QAction *asAct = exportMenu->addAction("另存到… (自定义位置)");
+		QAction *asJsonAct = exportMenu->addAction("另存 JSON 到… (自定义位置)");
 		m_exportBtn->setMenu(exportMenu);
 		connect(m_exportBtn, &QToolButton::clicked, this, &BatchResultsDialog::saveToRecord);
 		connect(asAct, &QAction::triggered, this, &BatchResultsDialog::exportReport);
+		connect(asJsonAct, &QAction::triggered, this, &BatchResultsDialog::exportJson);
 		m_exportBtn->setEnabled(false); // 无记录目录时禁用主点击 (见 setRecordDir / refresh)
 		if (!m_recordDir.isEmpty()) m_exportBtn->setEnabled(true);
 		topRow->addWidget(m_progressLabel, 1); topRow->addWidget(m_exportBtn);
@@ -854,8 +976,15 @@ class BatchResultsDialog : public MicaDialog {
 		QFile f(htmlPath);
 		if (!f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) { QMessageBox::critical(this, "导出", "无法写入记录目录:\n" + htmlPath); return; }
 		QTextStream ts(&f);
-		ts << buildHtmlReport(windowTitle(), m_contestants, m_progressLabel ? m_progressLabel->text() : QString());
+		ts << buildHtmlReport(windowTitle(), m_contestants, m_progressLabel ? m_progressLabel->text() : QString(), m_recordDir);
 		f.close();
+		// JSON 报告同步落盘 (result.json, 与 result.html 同源)
+		QFile jf(m_recordDir + "result.json");
+		if (jf.open(QIODevice::WriteOnly | QIODevice::Truncate))
+		{
+			jf.write(buildJsonReport(m_contestants, m_progressLabel ? m_progressLabel->text() : QString(), m_recordDir));
+			jf.close();
+		}
 		QProcess::startDetached(QStringLiteral("explorer.exe"), QStringList() << QStringLiteral("/select,") << QDir::toNativeSeparators(htmlPath));
 	}
 
@@ -873,7 +1002,24 @@ class BatchResultsDialog : public MicaDialog {
 			return;
 		}
 		QTextStream ts(&f);
-		ts << buildHtmlReport(windowTitle(), m_contestants, m_progressLabel ? m_progressLabel->text() : QString());
+		ts << buildHtmlReport(windowTitle(), m_contestants, m_progressLabel ? m_progressLabel->text() : QString(), m_recordDir);
+		f.close();
+		QMessageBox::information(this, "导出", "导出成功:\n" + chosen);
+	}
+
+	// 导出 JSON 报告 (P0): 机器可读全文 + 精确分数值
+	void exportJson() {
+		if (m_contestants.isEmpty()) { QMessageBox::information(this, "导出", "尚无评测内容可导出。"); return; }
+		const QString defName = QStringLiteral("评测报告_") + QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss") + QStringLiteral(".json");
+		const QString exportDir = myd::writableDataRoot().isEmpty() ? QDir::currentPath() : myd::writableDataRoot();
+		const QString chosen = QFileDialog::getSaveFileName(this, "导出 JSON 报告", exportDir + "/" + defName, "JSON 报告 (*.json)");
+		if (chosen.isEmpty()) return;
+		QFile f(chosen);
+		if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			QMessageBox::critical(this, "导出", "无法写入文件:\n" + chosen);
+			return;
+		}
+		f.write(buildJsonReport(m_contestants, m_progressLabel ? m_progressLabel->text() : QString(), m_recordDir));
 		f.close();
 		QMessageBox::information(this, "导出", "导出成功:\n" + chosen);
 	}
@@ -1266,6 +1412,7 @@ class MicaWindow : public QMainWindow {
 		const double sf = myd::OJTimer::getInstance().getSpeedFactor();
 		m_recordSession = std::make_unique<myd::record::Session>(
 			myd::record::begin(mode, testName, sourceDir, contestants, QStringLiteral("g++"), sf, jobOk, flags));
+		m_recordSession->m_meta.configPath = m_currentConfig; // 新格式配置路径 (旧格式为空)
 		core->setRecordSession(m_recordSession.get());
 		openRecordLogs(m_recordSession->root());
 		appendBriefOutput(QString("记录开始 | 模式: %1 | 测试名: %2\n").arg(mode == myd::record::Mode::Batch ? "批量" : "普通").arg(m_recordSession->meta().testName));
@@ -1521,6 +1668,9 @@ class MicaWindow : public QMainWindow {
 	void onBatchFinished(bool ok, const QVector<BatchContestantResult> &results, const QString &output, bool aborted) {
 		Q_UNUSED(ok);
 		m_stopBtn->setEnabled(false);
+		// 中止状态写入记录 (RecordCompressor 收尾前)
+		if (m_recordSession && aborted)
+			m_recordSession->m_meta.status = QStringLiteral("aborted");
 		appendBriefOutput(aborted ? "评测已中止 (部分结果已保存)。\n" : "评测已结束。\n");
 		appendFullLog(aborted ? "==================== 评测已中止 ====================\n" : "==================== 评测结束 ====================\n");
 		appendFullLog(output);
@@ -1638,7 +1788,43 @@ int main(int argc, char *argv[])
 				double, double, double, double, int, const QString &, const QString &, const QString &, const QString &) {
 				fprintf(stderr, "  [point] %s %s #%d -> %s\n", cn.toUtf8().constData(), pn.toUtf8().constData(), ci + 1, JudgeVerdict::toString(v).toUtf8().constData());
 			}, Qt::DirectConnection);
+			// 无头记录 (E2E 验证 info/status/case 新字段与 .zstd 归档)
+			QVector<BatchContestantResult> evalResults;
+			bool evalAborted = false;
+			QObject::connect(&core, &EvaluatorCore::batchFinished, &core, [&](bool, const QVector<BatchContestantResult> &r,
+				const QString &, bool ab) {
+				evalResults = r;
+				evalAborted = ab;
+			}, Qt::DirectConnection);
+			myd::record::Session *rec = nullptr;
+			{
+				QStringList recContestants;
+				if (batchEval)
+				{
+					const myd::cfg::ContestLoad cl = myd::cfg::loadContestFile(cfgPath);
+					for (const myd::cfg::ContestantEntry &c : cl.contest.contestants) recContestants.append(c.slug);
+				}
+				const QString recName = batchEval
+					? (QStringLiteral("batch_") + QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss"))
+					: QDir(spec.projectDir).dirName();
+				rec = new myd::record::Session(myd::record::begin(batchEval ? myd::record::Mode::Batch : myd::record::Mode::Single,
+					recName, batchEval ? QString() : spec.projectDir, recContestants, spec.globalFlags, 1.0, core.jobSupported(), spec.globalFlags));
+				rec->m_meta.configPath = cfgPath;
+				core.setRecordSession(rec);
+				if (batchEval)
+					for (const QString &slug : recContestants)
+						myd::record::copyContestantSource(*rec, slug, spec.sourceRoot + "/" + slug);
+			}
 			const bool okEval = core.evaluateGroups(spec, out);
+			if (rec)
+			{
+				rec->m_meta.status = evalAborted ? QStringLiteral("aborted") : QStringLiteral("completed");
+				myd::record::finish(*rec, evalResults, out, core.lastWrapperOut());
+				const QString archive = myd::record::compressToZstd(*rec);
+				fprintf(stderr, "%s\n", archive.isEmpty() ? QStringLiteral("记录未压缩 (缺 zstd): %1").arg(rec->root()).toUtf8().constData()
+					: QStringLiteral("记录已存档: %1").arg(archive).toUtf8().constData());
+				delete rec;
+			}
 			fprintf(stderr, "%s", out.toUtf8().constData());
 			return okEval ? 0 : 1;
 		}

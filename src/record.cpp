@@ -239,6 +239,12 @@ void Session::writeCase(const QString &contestant, const QString &problem, const
 		o["weight"] = cm.weight;
 		o["multiplier"] = cm.multiplier;
 		o["inputFile"] = cm.inputFile;
+		// 新格式字段 (P0)
+		if (!cm.scoreExact.isEmpty()) o["scoreExact"] = cm.scoreExact;
+		if (!cm.maxExact.isEmpty()) o["maxExact"] = cm.maxExact;
+		if (!cm.partialFraction.isEmpty()) o["partialFraction"] = cm.partialFraction;
+		if (cm.subtaskId > 0) o["subtask"] = cm.subtaskId;
+		if (!cm.note.isEmpty()) o["note"] = cm.note;
 		o["expectedPath"] = (m_meta.mode == Mode::Batch) ? (QStringLiteral("io/") + contestant + "/" + stem + ".expected.out") : (QStringLiteral("io/") + stem + ".expected.out");
 		o["actualPath"] = (m_meta.mode == Mode::Batch) ? (QStringLiteral("io/") + contestant + "/" + stem + ".actual.out") : (QStringLiteral("io/") + stem + ".actual.out");
 		QFile f(caseJsonPath);
@@ -256,6 +262,12 @@ void Session::writeCase(const QString &contestant, const QString &problem, const
 		md += QString("- 输入文件: %1\n").arg(cm.inputFile);
 		md += QString("- 判定: %1\n").arg(JudgeVerdict::toString(cm.verdict));
 		md += QString("- 分值: %1 (倍率 %2, 权重 %3)\n").arg(cm.score).arg(cm.multiplier).arg(cm.weight);
+		if (!cm.scoreExact.isEmpty())
+			md += QString("- 精确分: %1 / 满分 %2\n").arg(cm.scoreExact, cm.maxExact.isEmpty() ? QStringLiteral("?") : cm.maxExact);
+		if (!cm.partialFraction.isEmpty())
+			md += QString("- checker 部分分率: %1\n").arg(cm.partialFraction);
+		if (!cm.note.isEmpty())
+			md += QString("- 说明: %1\n").arg(cm.note);
 		md += QString("- CPU: %1 ms | OJ: %2 ms | 墙钟: %3 ms | 内存: %4 MB\n\n")
 			   .arg(cm.cpuMs, 0, 'f', 1).arg(cm.ojMs, 0, 'f', 1).arg(cm.wallMs, 0, 'f', 1).arg(cm.memMB, 0, 'f', 1);
 		md += QStringLiteral("## 预期输出\n\n");
@@ -317,6 +329,9 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 		o["scoreMode"] = (meta.scoreMode == ScoreMode::Weighted) ? "weighted" : "even";
 		o["compileOut"] = truncateForJson(compileOut);
 		o["wrapperOut"] = truncateForJson(wrapperOut);
+		// 新格式: 中止状态 + 配置路径 (旧格式留空)
+		if (!meta.status.isEmpty()) o["status"] = meta.status;
+		if (!meta.configPath.isEmpty()) o["configPath"] = meta.configPath;
 
 		QJsonArray contestantsArr;
 		for (const BatchContestantResult &cr : results)
@@ -334,6 +349,27 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 				pobj["acCount"] = pr.acCount;
 				pobj["totalCount"] = pr.totalCount;
 				pobj["score"] = pr.score;
+				if (!pr.scoreExact.isEmpty()) pobj["scoreExact"] = pr.scoreExact;
+				if (!pr.comparisonModeName.isEmpty()) pobj["comparisonMode"] = pr.comparisonModeName;
+				if (pr.aborted) pobj["aborted"] = true;
+				if (pr.checkerFailed) pobj["checkerFailed"] = true;
+				if (!pr.subtasks.isEmpty())
+				{
+					QJsonArray subs;
+					for (const SubtaskResult &st : pr.subtasks)
+					{
+						QJsonObject sj;
+						sj["id"] = st.id;
+						sj["bundled"] = st.bundled;
+						sj["earnedExact"] = st.earnedExact;
+						sj["maxExact"] = st.maxExact;
+						QJsonArray pts;
+						for (int idx : st.pointIndexes) pts.append(idx);
+						sj["points"] = pts;
+						subs.append(sj);
+					}
+					pobj["subtasks"] = subs;
+				}
 				pobj["scoreMode"] = (meta.scoreMode == ScoreMode::Weighted) ? "weighted" : "even";
 				pobj["totalWeightedScore"] = pr.totalWeightedScore;
 				pobj["rawScoreSum"] = pr.rawScoreSum;
@@ -352,6 +388,11 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 					tj["weight"] = tc.weight;
 					tj["multiplier"] = tc.multiplier;
 					tj["inputFile"] = tc.inputFile;
+					if (!tc.scoreExact.isEmpty()) tj["scoreExact"] = tc.scoreExact;
+					if (!tc.maxExact.isEmpty()) tj["maxExact"] = tc.maxExact;
+					if (!tc.partialFraction.isEmpty()) tj["partialFraction"] = tc.partialFraction;
+					if (tc.subtaskId > 0) tj["subtask"] = tc.subtaskId;
+					if (!tc.note.isEmpty()) tj["note"] = tc.note;
 					// 引用 io/ 相对路径, 不内嵌正文
 					const QString ioRel = (meta.mode == Mode::Batch) ? (QStringLiteral("io/") + cr.name + "/" + stem) : (QStringLiteral("io/") + stem);
 					tj["expectedPath"] = ioRel + ".expected.out";
@@ -443,6 +484,8 @@ void finish(Session &s, const QVector<BatchContestantResult> &results, const QSt
 		o["speedFactor"] = meta.speedFactor;
 		o["jobSupported"] = meta.jobSupported;
 		o["scoreMode"] = (meta.scoreMode == ScoreMode::Weighted) ? "weighted" : "even";
+		if (!meta.status.isEmpty()) o["status"] = meta.status;
+		if (!meta.configPath.isEmpty()) o["configPath"] = meta.configPath;
 		QJsonArray carr;
 		for (const QString &c : meta.contestantNames)
 			carr.append(c);

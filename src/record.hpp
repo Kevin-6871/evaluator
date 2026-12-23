@@ -63,6 +63,12 @@ namespace record
 		int weight = 0;
 		int multiplier = 1;
 		QString inputFile;					 // 输入文件名 (如 aplusb-1.in)
+		// 新格式字段 (P0)
+		QString scoreExact;					 // 所得分精确值 ("33.3"/"100/3")
+		QString maxExact;					 // 满分精确值
+		QString partialFraction;			 // checker 部分分率 ("0.5"), 无则空
+		int subtaskId = 0;					 // 所属子任务 (0=隐式)
+		QString note;						 // 说明 (答案缺失/checker 异常/中止等)
 		QString expectedPath;				 // io/ 下预期输出相对路径 (相对记录根)
 		QString actualPath;					 // io/ 下实际输出相对路径 (相对记录根)
 		QString caseJsonPath;				 // io/ 下 case.json 相对路径
@@ -84,6 +90,8 @@ namespace record
 		bool jobSupported = true;			 // Job Object 是否可用 (false=降级)
 		ScoreMode scoreMode = ScoreMode::Even;
 		QString startTime;					// yyyy-MM-dd HH:mm:ss
+		QString status;					 // completed / aborted (新格式评测中止; 空=旧口径按 completed)
+		QString configPath;					 // 新格式配置文件路径 (旧格式为空)
 	};
 
 	// 一个"记录会话" (begin 返回句柄, 供 writeCase/finish 使用)
