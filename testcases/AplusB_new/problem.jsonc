@@ -1,0 +1,17 @@
+{
+  // 新格式普通题目 (P0 回归夹具): 流名由配置声明, 逐行忽略多余空白
+  "version": 1,
+  "type": "normal",
+  "title": "A+B",
+  "slug": "aplusb",
+  "inputFile": "aplusb.in",
+  "outputFile": "aplusb.out",
+  "timeLimitMs": 1000,
+  "memoryLimitMB": 256,
+  "comparisonMode": "IgnoreSpacesPerLine",
+  "tests": [
+    { "index": 1, "input": "aplusb-1.in", "output": "aplusb-1.out" },
+    { "index": 2, "input": "aplusb-2.in", "output": "aplusb-2.out" },
+    { "index": 3, "input": "aplusb-3.in", "output": "aplusb-3.out" },
+  ],
+}

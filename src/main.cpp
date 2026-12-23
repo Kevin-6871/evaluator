@@ -38,6 +38,7 @@
 #include <QStyle>
 #include <QSlider>
 #include <QListWidget>
+#include "selftest.hpp"
 #include <QStackedWidget>
 #include <QSplitter>
 #include <QMessageBox>
@@ -247,6 +248,8 @@ struct SettingsData {
 	QString runHotkey = "F5"; QString browseHotkey = "Ctrl+O"; QString settingsHotkey = "Ctrl+,";
 	bool enableCardUI = true;
 	QString compilerPath; // 编译器 (g++) 路径; 空 = 走 PATH 探测, 找不到则评测时报错提示在此指定
+	int scoreDecimals = 1; // 分数显示小数位 (0-6); 评测结果与报告共用
+	QString testlibHeaderDir; // testlib.h 目录; 空 = 应用目录内置 (third_party 随发布部署)
 };
 
 // MSIX 容器内应用目录与当前目录均不可写, 便携配置改放数据根目录
@@ -279,7 +282,10 @@ static SettingsData loadSettings() {
 	d.runHotkey = o.value("runHotkey").toString("F5"); d.browseHotkey = o.value("browseHotkey").toString("Ctrl+O"); d.settingsHotkey = o.value("settingsHotkey").toString("Ctrl+,");
 	d.enableCardUI = o.value("enableCardUI").toBool(true);
 	d.compilerPath = o.value("compilerPath").toString();
+	d.scoreDecimals = o.value("scoreDecimals").toInt(1);
+	d.testlibHeaderDir = o.value("testlibHeaderDir").toString();
 	if (d.refFactor <= 0.0) d.refFactor = 3.0; if (d.tleHardScale <= 0.0) d.tleHardScale = 1.5; if (d.memHardScale <= 0.0) d.memHardScale = 1.5;
+	if (d.scoreDecimals < 0 || d.scoreDecimals > 6) d.scoreDecimals = 1;
 	return d;
 }
 
@@ -289,6 +295,8 @@ static void saveSettings(const SettingsData &d) {
 	o["runHotkey"] = d.runHotkey; o["browseHotkey"] = d.browseHotkey; o["settingsHotkey"] = d.settingsHotkey;
 	o["enableCardUI"] = d.enableCardUI;
 	o["compilerPath"] = d.compilerPath;
+	o["scoreDecimals"] = d.scoreDecimals;
+	o["testlibHeaderDir"] = d.testlibHeaderDir;
 	o["savedAt"] = (double)QDateTime::currentMSecsSinceEpoch();
 	const QByteArray ba = QJsonDocument(o).toJson(QJsonDocument::Indented);
 	bool primaryOk = false;
@@ -372,6 +380,11 @@ class SettingsDialog : public MicaDialog {
 		});
 		QHBoxLayout *compRow = new QHBoxLayout(); compRow->addWidget(m_compilerPathEdit, 1); compRow->addWidget(compBrowseBtn);
 		f1->addRow("编译器路径:", compRow);
+		// 新格式评测设置: 分数显示小数位 + testlib 头目录 (checker 编译 -I; 空 = 应用目录内置)
+		m_scoreDecimalsSpin = new QSpinBox(page1); m_scoreDecimalsSpin->setRange(0, 6); m_scoreDecimalsSpin->setValue(m_data->scoreDecimals);
+		f1->addRow("分数显示小数位:", m_scoreDecimalsSpin);
+		m_testlibDirEdit = new QLineEdit(page1); m_testlibDirEdit->setText(m_data->testlibHeaderDir); m_testlibDirEdit->setPlaceholderText("空 = 应用目录内置 testlib.h");
+		f1->addRow("testlib 头目录:", m_testlibDirEdit);
 		QLabel *gppHint = new QLabel(page1);
 		const auto updateGppHint = [this, gppHint]() {
 			const QString t = m_compilerPathEdit->text().trimmed();
@@ -437,6 +450,7 @@ class SettingsDialog : public MicaDialog {
 		connect(m_navList, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
 		connect(defBtn, &QPushButton::clicked, this, [this]() {
 			SettingsData d; m_refFactorSpin->setValue(d.refFactor); m_tleHardSpin->setValue(d.tleHardScale); m_memHardSpin->setValue(d.memHardScale);
+			m_scoreDecimalsSpin->setValue(d.scoreDecimals); m_testlibDirEdit->setText(d.testlibHeaderDir);
 			m_runHotEdit->setKeySequence(QKeySequence(d.runHotkey)); m_browseHotEdit->setKeySequence(QKeySequence(d.browseHotkey)); m_settingsHotEdit->setKeySequence(QKeySequence(d.settingsHotkey));
 			m_enableCardUI->setChecked(d.enableCardUI);
 			m_compilerPathEdit->setText(d.compilerPath);
@@ -451,6 +465,8 @@ class SettingsDialog : public MicaDialog {
 		m_data->runHotkey = m_runHotEdit->keySequence().toString(); m_data->browseHotkey = m_browseHotEdit->keySequence().toString(); m_data->settingsHotkey = m_settingsHotEdit->keySequence().toString();
 		m_data->enableCardUI = m_enableCardUI->isChecked();
 		m_data->compilerPath = m_compilerPathEdit->text().trimmed();
+		m_data->scoreDecimals = m_scoreDecimalsSpin->value();
+		m_data->testlibHeaderDir = m_testlibDirEdit->text().trimmed();
 		if (m_data->runHotkey.isEmpty()) m_data->runHotkey = "F5"; if (m_data->browseHotkey.isEmpty()) m_data->browseHotkey = "Ctrl+O"; if (m_data->settingsHotkey.isEmpty()) m_data->settingsHotkey = "Ctrl+,";
 		saveSettings(*m_data);
 	}
@@ -495,6 +511,7 @@ class SettingsDialog : public MicaDialog {
 	QKeySequenceEdit *m_runHotEdit, *m_browseHotEdit, *m_settingsHotEdit;
 	QCheckBox *m_enableCardUI;
 	QLineEdit *m_compilerPathEdit; QListWidget *m_archiveList;
+	QSpinBox *m_scoreDecimalsSpin = nullptr; QLineEdit *m_testlibDirEdit = nullptr;
 	void openSelectedArchiveDetail();
 };
 
@@ -954,7 +971,28 @@ class MicaWindow : public QMainWindow {
 		m_filePathEdit = new CustomLineEdit(this); m_filePathEdit->setPlaceholderText("请选择 .cpp 源文件"); m_filePathEdit->setReadOnly(false);
 		connect(m_filePathEdit, &CustomLineEdit::editingFinished, this, [this]() { QString text = m_filePathEdit->text().trimmed(); if (QFileInfo::exists(text)) { m_currentSource = text; m_runBtn->setEnabled(true); } });
 		m_browseBtn = makeBtn("浏览", this); m_browseBtn->setToolTip("使用文件资源管理器选择文件.");
-		connect(m_browseBtn, &QPushButton::clicked, this, [this]() { QString file = QFileDialog::getOpenFileName(this, "选择 C++ 源文件", "", "C++ 文件 (*.cpp);;所有文件 (*.*)"); if (!file.isEmpty()) { m_filePathEdit->setText(file); m_runBtn->setEnabled(true); m_currentSource = file; } });
+		connect(m_browseBtn, &QPushButton::clicked, this, [this]() {
+			// 新格式优先: problem.jsonc; 旧 .cpp 触发迁移检测 (P0: 迁移插件后续阶段, 先只读)
+			QString file = QFileDialog::getOpenFileName(this, "选择题目配置或源文件", "", "题目配置 (problem.jsonc);;C++ 源文件 (legacy, 需迁移) (*.cpp);;所有文件 (*.*)");
+			if (file.isEmpty()) return;
+			m_filePathEdit->setText(file);
+			if (file.endsWith(QStringLiteral(".jsonc"), Qt::CaseInsensitive))
+			{
+				m_currentConfig = file; m_configIsBatch = false; m_currentSource.clear(); m_runBtn->setEnabled(true);
+				appendBriefOutput(QStringLiteral("已加载新格式题目: %1\n").arg(file));
+				return;
+			}
+			const QString projDir = QFileInfo(file).absolutePath();
+			const QString cfg = projDir + "/problem.jsonc";
+			if (QFileInfo::exists(cfg))
+			{
+				m_currentConfig = cfg; m_configIsBatch = false; m_currentSource.clear(); m_runBtn->setEnabled(true);
+				appendBriefOutput(QStringLiteral("检测到同目录新格式配置: %1\n").arg(cfg));
+				return;
+			}
+			m_currentConfig.clear(); m_currentSource = file; m_runBtn->setEnabled(false);
+			appendBriefOutput(QStringLiteral("旧格式普通项目: 需迁移插件生成 problem.jsonc 后评测 (P0 后续阶段), 当前仅只读查看\n"));
+		});
 		pathLayout->addWidget(m_filePathEdit, 1); pathLayout->addWidget(m_browseBtn);
 
 		QHBoxLayout *paramLayout = new QHBoxLayout(); paramLayout->setSpacing(4);
@@ -977,19 +1015,38 @@ class MicaWindow : public QMainWindow {
 		QLabel *refLabel = new QLabel("参考机因子:", this); m_refFactorEdit = new CustomLineEdit(this); m_refFactorEdit->setText("3"); m_refFactorEdit->setFixedWidth(48);
 		m_calibBtn = makeBtn("重新校准", this); connect(m_calibBtn, &QPushButton::clicked, this, [this]() { refreshCalibration(); });
 		m_detailBtn = makeBtn("评测详情", this); connect(m_detailBtn, &QPushButton::clicked, this, [this]() { openDetails(); });
+		m_stopBtn = makeBtn("停止评测", this); m_stopBtn->setEnabled(false);
+		connect(m_stopBtn, &QPushButton::clicked, this, [this]() {
+			if (m_activeCore) { appendBriefOutput("请求中止评测...\n"); m_activeCore->requestAbort(); }
+		});
 		limitLayout->addWidget(limitLabel); limitLayout->addWidget(m_ojLimitEdit); limitLayout->addWidget(memLabel); limitLayout->addWidget(m_memLimitEdit); limitLayout->addWidget(refLabel); limitLayout->addWidget(m_refFactorEdit); limitLayout->addStretch();
 
 		m_batchFolderContainer = new QWidget(this); m_batchFolderRow = new QHBoxLayout(m_batchFolderContainer); m_batchFolderRow->setContentsMargins(0, 0, 0, 0); m_batchFolderRow->setSpacing(4);
 		QLabel *batchDirLabel = new QLabel("选手目录:", m_batchFolderContainer);
 		m_batchFolderEdit = new CustomLineEdit(m_batchFolderContainer); m_batchFolderEdit->setPlaceholderText("请选择包含选手子文件夹的主目录"); m_batchFolderEdit->setReadOnly(true);
 		m_batchBrowseBtn = makeBtn("浏览", m_batchFolderContainer);
-		connect(m_batchBrowseBtn, &QPushButton::clicked, this, [this]() { QString dir = QFileDialog::getExistingDirectory(this, "选择选手目录", ""); if (!dir.isEmpty()) { m_batchFolderEdit->setText(dir); m_batchBaseDir = dir; updateBatchRunBtnState(); } });
+		connect(m_batchBrowseBtn, &QPushButton::clicked, this, [this]() {
+			QString dir = QFileDialog::getExistingDirectory(this, "选择比赛目录 (含 test.jsonc) 或旧批量目录", "");
+			if (dir.isEmpty()) return;
+			m_batchFolderEdit->setText(dir);
+			const QString cfg = dir + "/test.jsonc";
+			if (QFileInfo::exists(cfg))
+			{
+				m_currentConfig = cfg; m_configIsBatch = true; m_currentSource.clear(); m_batchBaseDir = dir; m_runBtn->setEnabled(true);
+				appendBriefOutput(QStringLiteral("已加载新格式比赛: %1\n").arg(cfg));
+			}
+			else
+			{
+				m_currentConfig.clear(); m_configIsBatch = false; m_batchBaseDir = dir; m_runBtn->setEnabled(false);
+				appendBriefOutput(QStringLiteral("旧格式批量项目: 需迁移插件生成 test.jsonc 后评测 (P0 后续阶段), 当前仅只读查看\n"));
+			}
+		});
 		m_batchFolderRow->addWidget(batchDirLabel); m_batchFolderRow->addWidget(m_batchFolderEdit, 1); m_batchFolderRow->addWidget(m_batchBrowseBtn); m_batchFolderContainer->setVisible(false);
 
 		cardLayout->addWidget(m_batchFolderContainer); cardLayout->addLayout(pathLayout); cardLayout->addLayout(paramLayout); cardLayout->addLayout(limitLayout); 
 		cardLayout->addWidget(m_logTabs, 1);
 
-		QHBoxLayout *buttonRow = new QHBoxLayout(); buttonRow->setSpacing(8); buttonRow->addStretch(); buttonRow->addWidget(m_detailBtn);
+		QHBoxLayout *buttonRow = new QHBoxLayout(); buttonRow->setSpacing(8); buttonRow->addWidget(m_stopBtn); buttonRow->addStretch(); buttonRow->addWidget(m_detailBtn);
 		
 		m_modeCombo = new QComboBox(this);
 		m_modeCombo->addItem("普通模式");
@@ -1047,6 +1104,7 @@ class MicaWindow : public QMainWindow {
   private:
 	CustomLineEdit *m_filePathEdit; QPushButton *m_browseBtn; CustomLineEdit *m_flagsEdit; CustomLineEdit *m_coreEdit; QPushButton *m_runBtn; QLabel *m_srcLabel = nullptr;
 	CustomLineEdit *m_ojLimitEdit; CustomLineEdit *m_memLimitEdit; CustomLineEdit *m_refFactorEdit; QPushButton *m_calibBtn; QPushButton *m_detailBtn; QPushButton *m_settingsBtn;
+	QPushButton *m_stopBtn = nullptr;
 	
 	QTabWidget *m_logTabs = nullptr; QTextEdit *m_briefLog = nullptr; QTextEdit *m_fullLog = nullptr;
 
@@ -1055,6 +1113,8 @@ class MicaWindow : public QMainWindow {
 	QVector<TestCaseResult> m_lastResults; QString m_lastCaseBase; bool m_hasResults = false; EvaluatorCore *m_core;
 
 	bool m_batchMode = false; QString m_batchBaseDir;
+	QString m_currentConfig; // 新格式配置 (problem.jsonc / test.jsonc) 绝对路径; 空 = 未加载新格式项目
+	bool m_configIsBatch = false; // m_currentConfig 是否批量比赛配置 (跨模式防误启用)
 	QVector<BatchEvalProblem> m_batchProblems; QVector<BatchContestantResult> m_batchResults; QVector<BatchContestantResult> m_batchWorkResults;
 	BatchResultsDialog *m_batchResultsDialog = nullptr; QComboBox *m_modeCombo = nullptr;
 	QHBoxLayout *m_batchFolderRow = nullptr; QWidget *m_batchFolderContainer = nullptr; CustomLineEdit *m_batchFolderEdit = nullptr; QPushButton *m_batchBrowseBtn = nullptr;
@@ -1067,7 +1127,7 @@ class MicaWindow : public QMainWindow {
 	QFile *m_baseLogFile = nullptr; QFile *m_detailLogFile = nullptr;
 	RecordCompressor *m_recordCompressor = nullptr; QThread *m_recordCompressorThread = nullptr;
 
-	void updateBatchRunBtnState() { m_runBtn->setEnabled(!m_batchBaseDir.isEmpty() && m_batchMode); }
+	void updateBatchRunBtnState() { m_runBtn->setEnabled(!m_currentConfig.isEmpty() && m_configIsBatch && m_batchMode); }
 	void refreshCalibration() {
 		double refFactor = m_refFactorEdit->text().toDouble(); if (refFactor <= 0.0) refFactor = myd::kDefaultRefFactor;
 		int rawCore = m_coreEdit->text().toInt(); int core = rawCore; if (core > 0) core -= 1; if (core < -1) core = -1; m_lastRefFactor = refFactor;
@@ -1135,20 +1195,14 @@ class MicaWindow : public QMainWindow {
 	}
 
 	void initDummyResults() {
-		m_batchResults.clear();
-		QDir base(m_batchBaseDir); QStringList dirs = base.entryList(QStringList() << "*", QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-		for (const QString &dirName : dirs) { 
-			if (dirName.compare("test", Qt::CaseInsensitive) == 0) continue; 
-			BatchContestantResult cr; cr.dirPath = m_batchBaseDir + "/" + dirName; cr.name = dirName; cr.found = true; cr.problems.resize(m_batchProblems.size()); 
-			for (int i = 0; i < m_batchProblems.size(); ++i) { cr.problems[i].problemName = m_batchProblems[i].name; cr.problems[i].srcFound = true; cr.problems[i].verdict = JudgeVerdict::OK; cr.problems[i].totalCount = 0; } 
-			m_batchResults.append(cr); 
-		}
+		// 新格式: 运行前已按名单预构建 m_batchWorkResults; 旧目录枚举路径已随 legacy 直评移除
+		m_batchResults = m_batchWorkResults;
 	}
 
 	void setMode(bool batch) {
 		m_batchMode = batch;
-		if (batch) { m_runBtn->setText("批量评测"); m_runBtn->setEnabled(!m_batchBaseDir.isEmpty()); m_srcLabel->setVisible(false); m_filePathEdit->setVisible(false); m_browseBtn->setVisible(false); m_batchFolderContainer->setVisible(batch); appendBriefOutput("切换到批量模式\n"); }
-		else { m_runBtn->setText("开始评测"); m_runBtn->setEnabled(!m_currentSource.isEmpty()); m_srcLabel->setVisible(true); m_filePathEdit->setVisible(true); m_browseBtn->setVisible(true); m_batchFolderContainer->setVisible(batch); appendBriefOutput("切换到普通模式\n"); }
+		if (batch) { m_runBtn->setText("批量评测"); m_runBtn->setEnabled(!m_currentConfig.isEmpty() && m_configIsBatch); m_srcLabel->setVisible(false); m_filePathEdit->setVisible(false); m_browseBtn->setVisible(false); m_batchFolderContainer->setVisible(batch); appendBriefOutput("切换到批量模式\n"); }
+		else { m_runBtn->setText("开始评测"); m_runBtn->setEnabled(!m_currentSource.isEmpty() || (!m_currentConfig.isEmpty() && !m_configIsBatch)); m_srcLabel->setVisible(true); m_filePathEdit->setVisible(true); m_browseBtn->setVisible(true); m_batchFolderContainer->setVisible(batch); appendBriefOutput("切换到普通模式\n"); }
 	}
 
 	// ==================== 记录系统 (会话 + 双日志 + 收尾 worker) ====================
@@ -1213,11 +1267,16 @@ class MicaWindow : public QMainWindow {
 
 
 	void startSingleEval() {
-		if (m_currentSource.isEmpty()) return;
+		// 新格式配置驱动 (P0 唯一判题入口; 旧格式项目需先迁移, 见浏览逻辑提示)
+		if (m_currentConfig.isEmpty())
+		{
+			appendBriefOutput("未加载新格式题目配置 (problem.jsonc)。旧格式项目需先经迁移插件生成配置 (P0 后续阶段)。\n");
+			return;
+		}
 		QString flags = m_flagsEdit->text(); if (flags.isEmpty()) flags = "-std=c++17 -O2 -Wall";
 		int rawCore = m_coreEdit->text().toInt(); int core = rawCore; if (core > 0) core -= 1; if (core < -1) core = -1;
 		
-		m_runBtn->setEnabled(false);
+		m_runBtn->setEnabled(false); m_stopBtn->setEnabled(true);
 		appendBriefOutput("开始评测...\n");
 		
 		double refFactor = m_refFactorEdit->text().toDouble(); if (refFactor <= 0.0) refFactor = myd::kDefaultRefFactor;
@@ -1227,12 +1286,8 @@ class MicaWindow : public QMainWindow {
 		limits.tleHardScale = m_settings.tleHardScale; limits.memHardScale = m_settings.memHardScale;
 		if (limits.ojLimitMs <= 0.0) limits.ojLimitMs = 1000.0; if (limits.memLimitMB == 0) limits.memLimitMB = 256;
 
-		m_batchProblems.clear();
-		BatchEvalProblem p; p.name = QFileInfo(m_currentSource).baseName(); m_batchProblems.append(p);
-		
 		m_batchResults.clear();
-		BatchContestantResult cr; cr.dirPath = QFileInfo(m_currentSource).absolutePath(); cr.name = "Single"; cr.found = true;
-		cr.problems.resize(1); cr.problems[0].problemName = p.name; cr.problems[0].srcFound = true; cr.problems[0].verdict = JudgeVerdict::OK;
+		BatchContestantResult cr; cr.dirPath = QFileInfo(m_currentConfig).absolutePath(); cr.name = "Single"; cr.found = true;
 		m_batchResults.append(cr);
 		m_batchWorkResults = m_batchResults;
 
@@ -1242,19 +1297,31 @@ class MicaWindow : public QMainWindow {
 		m_singleThread = new QThread(this);
 		m_singleCore = new EvaluatorCore(QCoreApplication::applicationDirPath());
 		// 记录系统: 建会话 + 注入核心 + 开双日志 (在 moveToThread 前, GUI 线程完成)
-		setupRecord(myd::record::Mode::Single, p.name, QFileInfo(m_currentSource).absolutePath(), QStringList(), flags, m_singleCore);
+		const QString projDir = QFileInfo(m_currentConfig).absolutePath();
+		setupRecord(myd::record::Mode::Single, QDir(projDir).dirName(), projDir, QStringList(), flags, m_singleCore);
 		m_activeCore = m_singleCore;
 		m_singleCore->moveToThread(m_singleThread);
 
 		if (m_batchResultsDialog) { m_batchResultsDialog->close(); m_batchResultsDialog = nullptr; }
-		m_batchResultsDialog = new BatchResultsDialog("评测详情 - " + p.name, m_batchWorkResults, this, m_recordSession ? m_recordSession->root() : QString());
+		m_batchResultsDialog = new BatchResultsDialog(QStringLiteral("评测详情 - %1").arg(QDir(projDir).dirName()), m_batchWorkResults, this, m_recordSession ? m_recordSession->root() : QString());
 		connect(m_batchResultsDialog, &BatchResultsDialog::destroyed, this, [this]() { m_batchResultsDialog = nullptr; });
 		m_batchResultsDialog->show();
 		
 		connect(m_singleThread, &QThread::finished, m_singleCore, &QObject::deleteLater);
 		connect(m_singleThread, &QThread::started, m_singleCore, [this, core, limits, flags]() {
 			QString compileOut;
-			m_singleCore->singleEvaluate(m_currentSource, flags, core, limits, compileOut);
+			EvaluatorCore::GroupEvalSpec spec;
+			spec.projectDir = QFileInfo(m_currentConfig).absolutePath();
+			spec.configPath = m_currentConfig;
+			spec.core = core;
+			spec.globalOjLimitMs = limits.ojLimitMs;
+			spec.globalMemMB = limits.memLimitMB;
+			spec.globalFlags = flags;
+			spec.tleHardScale = m_settings.tleHardScale;
+			spec.memHardScale = m_settings.memHardScale;
+			spec.testlibDir = m_settings.testlibHeaderDir.isEmpty() ? QCoreApplication::applicationDirPath() : m_settings.testlibHeaderDir;
+			spec.isBatch = false;
+			m_singleCore->evaluateGroups(spec, compileOut);
 		});
 		
 		connect(m_singleCore, &EvaluatorCore::caseFinished, this, &MicaWindow::onCaseFinished, Qt::QueuedConnection);
@@ -1266,14 +1333,14 @@ class MicaWindow : public QMainWindow {
 	}
 
 	void startBatchEval() {
-		if (m_batchBaseDir.isEmpty()) return;
-		m_runBtn->setEnabled(false); appendBriefOutput("开始批量评测...\n");
+		// 新格式比赛配置驱动 (P0 唯一判题入口)
+		if (m_currentConfig.isEmpty())
+		{
+			appendBriefOutput("未加载新格式比赛配置 (test.jsonc)。旧格式批量项目需先经迁移插件 (P0 后续阶段)。\n");
+			return;
+		}
+		m_runBtn->setEnabled(false); m_stopBtn->setEnabled(true); appendBriefOutput("开始批量评测...\n");
 		m_batchProblems.clear();
-		{ QDir base(m_batchBaseDir); QStringList contestantDirs = base.entryList(QStringList() << "*", QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name); QSet<QString> seenNames;
-		  for (const QString &dirName : contestantDirs) { if (dirName.compare("test", Qt::CaseInsensitive) == 0) continue; QDir sub(base.absoluteFilePath(dirName)); QStringList cppFiles = sub.entryList(QStringList() << "*.cpp", QDir::Files, QDir::Name); for (const QString &f : cppFiles) seenNames.insert(QFileInfo(f).baseName()); }
-		  for (const QString &name : seenNames) { BatchEvalProblem p; p.name = name; m_batchProblems.append(p); } }
-		std::sort(m_batchProblems.begin(), m_batchProblems.end(), [](const BatchEvalProblem &a, const BatchEvalProblem &b) { return a.name < b.name; });
-		if (m_batchProblems.isEmpty()) { appendBriefOutput("错误: 未发现任何 .cpp 题目。\n"); m_runBtn->setEnabled(true); return; }
 
 		QString flags = m_flagsEdit->text(); if (flags.isEmpty()) flags = "-std=c++17 -O2 -Wall";
 		int rawCore = m_coreEdit->text().toInt(); int core = rawCore; if (core > 0) core -= 1; if (core < -1) core = -1;
@@ -1287,22 +1354,38 @@ class MicaWindow : public QMainWindow {
 
 		// 记录系统: 批量会话 + 整拷各选手源目录 (moveToThread 前, GUI 线程完成)
 		QStringList contestantNames;
-		{ QDir base(m_batchBaseDir); const QStringList dirs = base.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-		  for (const QString &dn : dirs) if (dn.compare("test", Qt::CaseInsensitive) != 0) contestantNames.append(dn); }
-		setupRecord(myd::record::Mode::Batch, QString(), QString(), contestantNames, flags, m_batchCore);
+		QStringList taskSlugs;
+		{
+			const myd::cfg::ContestLoad cl = myd::cfg::loadContestFile(m_currentConfig);
+			for (const myd::cfg::ContestantEntry &c : cl.contest.contestants) contestantNames.append(c.slug);
+			for (const myd::cfg::TaskConfig &t : cl.contest.tasks) taskSlugs.append(t.slug);
+		}
+		const QString projDir = QFileInfo(m_currentConfig).absolutePath();
+		const QString srcRoot = projDir + "/source";
+		setupRecord(myd::record::Mode::Batch, QStringLiteral("batch_") + QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss"), QString(), contestantNames, flags, m_batchCore);
 		if (m_recordSession) {
-			QDir base(m_batchBaseDir);
 			for (const QString &dn : contestantNames)
-				myd::record::copyContestantSource(*m_recordSession, dn, base.absoluteFilePath(dn));
+				myd::record::copyContestantSource(*m_recordSession, dn, srcRoot + "/" + dn);
 		}
 		m_activeCore = m_batchCore;
 		m_batchCore->moveToThread(m_batchThread);
 
 		connect(m_batchThread, &QThread::finished, m_batchCore, &QObject::deleteLater);
-		connect(m_batchThread, &QThread::started, m_batchCore, [this, core, limits]() {
-			QString flags = m_flagsEdit->text(); if (flags.isEmpty()) flags = "-std=c++17 -O2 -Wall";
-			bool conflictDetected = false; QString compileOut;
-			m_batchCore->batchEvaluate(m_batchBaseDir, flags, core, limits, m_batchProblems, compileOut, true, &conflictDetected);
+		connect(m_batchThread, &QThread::started, m_batchCore, [this, core, limits, flags]() {
+			QString compileOut;
+			EvaluatorCore::GroupEvalSpec spec;
+			spec.projectDir = QFileInfo(m_currentConfig).absolutePath();
+			spec.configPath = m_currentConfig;
+			spec.sourceRoot = spec.projectDir + "/source";
+			spec.core = core;
+			spec.globalOjLimitMs = limits.ojLimitMs;
+			spec.globalMemMB = limits.memLimitMB;
+			spec.globalFlags = flags;
+			spec.tleHardScale = m_settings.tleHardScale;
+			spec.memHardScale = m_settings.memHardScale;
+			spec.testlibDir = m_settings.testlibHeaderDir.isEmpty() ? QCoreApplication::applicationDirPath() : m_settings.testlibHeaderDir;
+			spec.isBatch = true;
+			m_batchCore->evaluateGroups(spec, compileOut);
 		});
 		
 		connect(m_batchCore, &EvaluatorCore::caseFinished, this, &MicaWindow::onCaseFinished, Qt::QueuedConnection);
@@ -1311,8 +1394,13 @@ class MicaWindow : public QMainWindow {
 		connect(m_batchCore, &EvaluatorCore::batchFinished, this, &MicaWindow::onBatchFinished, Qt::QueuedConnection);
 		
 		m_batchWorkResults.clear();
-		{ QDir base(m_batchBaseDir); QStringList dirs = base.entryList(QStringList() << "*", QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-		  for (const QString &dirName : dirs) { if (dirName.compare("test", Qt::CaseInsensitive) == 0) continue; BatchContestantResult cr; cr.dirPath = m_batchBaseDir + "/" + dirName; cr.name = dirName; cr.found = true; cr.problems.resize(m_batchProblems.size()); for (int i = 0; i < m_batchProblems.size(); ++i) { cr.problems[i].problemName = m_batchProblems[i].name; cr.problems[i].srcFound = true; cr.problems[i].verdict = JudgeVerdict::OK; cr.problems[i].totalCount = 0; } m_batchWorkResults.append(cr); } }
+		for (const QString &slug : contestantNames)
+		{
+			BatchContestantResult cr; cr.dirPath = srcRoot + "/" + slug; cr.name = slug; cr.found = true;
+			cr.problems.resize(taskSlugs.size());
+			for (int i = 0; i < taskSlugs.size(); ++i) { cr.problems[i].problemName = taskSlugs[i]; cr.problems[i].srcFound = true; cr.problems[i].verdict = JudgeVerdict::OK; cr.problems[i].totalCount = 0; }
+			m_batchWorkResults.append(cr);
+		}
 		
 		if (m_batchResultsDialog) { m_batchResultsDialog->close(); m_batchResultsDialog = nullptr; }
 		m_batchResultsDialog = new BatchResultsDialog("批量评测详情", m_batchWorkResults, this, m_recordSession ? m_recordSession->root() : QString());
@@ -1383,16 +1471,17 @@ class MicaWindow : public QMainWindow {
 		appendFullLog(QString("[进度] 已完成 %1/%2\n").arg(completed).arg(total));
 	}
 	
-	void onBatchFinished(bool ok, const QVector<BatchContestantResult> &results, const QString &output) {
+	void onBatchFinished(bool ok, const QVector<BatchContestantResult> &results, const QString &output, bool aborted) {
 		Q_UNUSED(ok);
-		appendBriefOutput("评测已结束。\n");
-		appendFullLog("==================== 评测结束 ====================\n");
+		m_stopBtn->setEnabled(false);
+		appendBriefOutput(aborted ? "评测已中止 (部分结果已保存)。\n" : "评测已结束。\n");
+		appendFullLog(aborted ? "==================== 评测已中止 ====================\n" : "==================== 评测结束 ====================\n");
 		appendFullLog(output);
 		
 		m_batchResults = results; m_batchWorkResults.clear(); m_hasResults = true;
 		if (m_batchResultsDialog) { m_batchResultsDialog->refresh(m_batchResults); m_batchResultsDialog->setProgressLabel(QStringLiteral("评测完成 ✓")); }
 		else { m_batchResultsDialog = new BatchResultsDialog("评测详情", m_batchResults, this); connect(m_batchResultsDialog, &BatchResultsDialog::destroyed, this, [this]() { m_batchResultsDialog = nullptr; }); m_batchResultsDialog->show(); }
-		m_runBtn->setEnabled(!m_batchBaseDir.isEmpty() || !m_currentSource.isEmpty());
+		m_runBtn->setEnabled(!m_currentConfig.isEmpty() || !m_currentSource.isEmpty());
 
 		// 收尾: 独立 QThread worker 做 record::finish + compressToZstd (不阻塞详情弹窗)
 		if (m_recordSession) {
@@ -1438,6 +1527,73 @@ class MicaWindow : public QMainWindow {
 
 int main(int argc, char *argv[])
 {
+	// 隐藏自检入口: QT.exe --selftest config (纯函数断言; 结果写 stderr + <应用目录>\selftest_result.txt)
+	{
+		QStringList args;
+		for (int i = 1; i < argc; ++i) args.append(QString::fromLocal8Bit(argv[i]));
+		const int si = args.indexOf(QStringLiteral("--selftest"));
+		if (si >= 0 && si + 1 < argc)
+		{
+			QString details;
+			const int fails = myd::runSelfTest(args.at(si + 1), details);
+			QTextStream err(stderr);
+			err << details;
+			err.flush();
+			// 无 QCoreApplication 实例前 applicationDirPath 为空, 结果文件落当前目录 (验证时 CWD=应用目录)
+			QString resDir = QCoreApplication::applicationDirPath();
+			if (resDir.isEmpty()) resDir = QDir::currentPath();
+			QFile outF(resDir + "/selftest_result.txt");
+			if (outF.open(QIODevice::WriteOnly | QIODevice::Truncate))
+			{
+				QTextStream ts(&outF);
+				ts << details;
+				ts.flush();
+				outF.close();
+			}
+			return fails == 0 ? 0 : 1;
+		}
+	}
+	// 无头评测入口: QT.exe --eval <problem.jsonc|test.jsonc> [--batch]
+	// (E2E 验证/脚本复现; 跳过记录系统与校准, 结果摘要写 stderr, 退出码 0/1)
+	{
+		QStringList args;
+		for (int i = 1; i < argc; ++i) args.append(QString::fromLocal8Bit(argv[i]));
+		const int ei = args.indexOf(QStringLiteral("--eval"));
+		if (ei >= 0 && ei + 1 < args.size())
+		{
+			const QString cfgPath = args.at(ei + 1);
+			const bool batchEval = args.contains(QStringLiteral("--batch"));
+			if (!QFileInfo::exists(cfgPath))
+			{
+				fprintf(stderr, "config not found: %s\n", cfgPath.toUtf8().constData());
+				return 1;
+			}
+			const SettingsData headlessSettings = loadSettings();
+			EvaluatorCore core(QFileInfo(QString::fromLocal8Bit(argv[0])).absolutePath());
+			core.setCompilerPath(headlessSettings.compilerPath);
+			core.probeJobSupport();
+			EvaluatorCore::GroupEvalSpec spec;
+			spec.projectDir = QFileInfo(cfgPath).absolutePath();
+			spec.configPath = cfgPath;
+			spec.sourceRoot = spec.projectDir + "/source";
+			spec.core = -1;
+			spec.globalOjLimitMs = 1000.0;
+			spec.globalMemMB = 256;
+			spec.globalFlags = QStringLiteral("-std=c++17 -O2");
+			spec.tleHardScale = 1.5;
+			spec.memHardScale = 1.5;
+			spec.testlibDir = QFileInfo(QString::fromLocal8Bit(argv[0])).absolutePath();
+			spec.isBatch = batchEval;
+			QString out;
+			QObject::connect(&core, &EvaluatorCore::caseFinished, &core, [](const QString &cn, const QString &pn, int ci, int v,
+				double, double, double, double, int, const QString &, const QString &, const QString &, const QString &) {
+				fprintf(stderr, "  [point] %s %s #%d -> %s\n", cn.toUtf8().constData(), pn.toUtf8().constData(), ci + 1, JudgeVerdict::toString(v).toUtf8().constData());
+			}, Qt::DirectConnection);
+			const bool okEval = core.evaluateGroups(spec, out);
+			fprintf(stderr, "%s", out.toUtf8().constData());
+			return okEval ? 0 : 1;
+		}
+	}
 	QApplication app(argc, argv);
 	registerBatchEvalMetaTypes();
 	QFont appFont = app.font(); appFont.setFamilies({"Cascadia Code", "Consolas", "Microsoft YaHei UI"}); app.setFont(appFont);

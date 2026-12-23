@@ -1,0 +1,57 @@
+{
+  // 新格式批量比赛 (P0 回归夹具): 3 选手 × 3 题, 含 TLE 与捆绑子任务
+  "version": 1,
+  "type": "normal",
+  "title": "新格式回归赛",
+  "slug": "batch-new",
+  "defaults": {
+    "timeLimitMs": 1000,
+    "memoryLimitMB": 256,
+    "compileFlags": "-std=c++17 -O2",
+  },
+  "tasks": [
+    {
+      "slug": "aplusb",
+      "title": "A+B",
+      "inputFile": "aplusb.in",
+      "outputFile": "aplusb.out",
+      "comparisonMode": "IgnoreSpacesPerLine",
+      "tests": [
+        { "index": 1, "input": "aplusb-1.in", "output": "aplusb-1.out" },
+        { "index": 2, "input": "aplusb-2.in", "output": "aplusb-2.out" },
+        { "index": 3, "input": "aplusb-3.in", "output": "aplusb-3.out" },
+      ],
+    },
+    {
+      // 显式分数 + 捆绑子任务: 两点全对才得 100, 否则 0
+      "slug": "fib",
+      "title": "Fibonacci",
+      "inputFile": "fib.in",
+      "outputFile": "fib.out",
+      "tests": [
+        { "index": 1, "input": "fib-1.in", "output": "fib-1.out", "score": 40 },
+        { "index": 2, "input": "fib-2.in", "output": "fib-2.out", "score": 60 },
+      ],
+      "subtasks": [
+        { "id": 1, "tests": [1, 2], "bundledTesting": true },
+      ],
+    },
+    {
+      // 题级时限 200ms: tle-2 (输入驱动 5e9 轮) 必超, 折算后远低于全局 1000ms
+      "slug": "tle",
+      "title": "TLE 夹具",
+      "inputFile": "tle.in",
+      "outputFile": "tle.out",
+      "timeLimitMs": 200,
+      "tests": [
+        { "index": 1, "input": "tle-1.in", "output": "tle-1.out" },
+        { "index": 2, "input": "tle-2.in", "output": "tle-2.out" },
+      ],
+    },
+  ],
+  "contestants": [
+    { "slug": "alice" },
+    { "slug": "bob" },
+    { "slug": "charlie" },
+  ],
+}

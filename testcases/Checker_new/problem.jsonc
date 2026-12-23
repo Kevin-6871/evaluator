@@ -1,0 +1,21 @@
+{
+  // testlib checker 演示: AC / 部分分(0.5) / WA 三类
+  "version": 1,
+  "type": "normal",
+  "title": "Checker 部分分演示",
+  "slug": "chk",
+  "inputFile": "chk.in",
+  "outputFile": "chk.out",
+  "comparisonMode": "testlib",
+  "checker": {
+    "source": "checker.cpp",
+    "timeLimitMs": 1000,
+    "memoryLimitMB": 512,
+    "partialScoreTrimming": false,
+  },
+  "tests": [
+    { "index": 1, "input": "chk-1.in", "output": "chk-1.out" },
+    { "index": 2, "input": "chk-2.in", "output": "chk-2.out" },
+    { "index": 3, "input": "chk-3.in", "output": "chk-3.out" },
+  ],
+}

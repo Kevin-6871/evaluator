@@ -200,6 +200,15 @@ try {
     } else {
         Write-Host "[警告] 未找到 $LibZStdName (候选路径均不存在), 记录将不压缩为 .zstd" -ForegroundColor Yellow
     }
+
+    # 复制内置 testlib.h 进发布目录 (checker 编译 -I 应用目录; 全局设置可指定自定义头目录覆盖)
+    $testlibSrc = Join-Path $WorkingDirectory "third_party\testlib\testlib.h"
+    if (Test-Path $testlibSrc) {
+        Copy-Item -Path $testlibSrc -Destination (Join-Path $ReleaseDir "testlib.h") -Force
+        Write-Host "[信息] 已复制 testlib.h -> $ReleaseDir" -ForegroundColor Cyan
+    } else {
+        Write-Host "[警告] 未找到 third_party\testlib\testlib.h, testlib checker 将不可用" -ForegroundColor Yellow
+    }
 } finally {
     Pop-Location
 }
