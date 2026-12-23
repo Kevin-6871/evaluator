@@ -14,6 +14,8 @@ $ToolchainDir        = "C:\Qt\6.11.2\msvc2022_64"    # 直接指定 Qt 工具链
 $BuildToolsRoot      = "C:\BuildTools"                # MSVC 构建工具根目录
 $ProjectFile         = "..\QT.pro"
 $ExeName             = "QT.exe"
+ $PluginPro           = "..\plugin\migrate_legacy\migrate.pro"   # 格式插件 (迁移 DLL, 独立构建后部署 format_plugins\)
+ $PluginName          = "mb_format_migrate.dll"
 	$ReleaseDirName      = "..\QT-rele"                  # 默认发布目录（相对工作目录）
 	# libzstd.dll: 记录压缩依赖 (ZstdLoader 运行时动态加载, windeployqt 不随附, 需手动拷进发布目录)
 	$LibZStdName         = "libzstd.dll"
@@ -208,6 +210,26 @@ try {
         Write-Host "[信息] 已复制 testlib.h -> $ReleaseDir" -ForegroundColor Cyan
     } else {
         Write-Host "[警告] 未找到 third_party\testlib\testlib.h, testlib checker 将不可用" -ForegroundColor Yellow
+    }
+
+    # 构建并部署迁移插件 (format_plugins\mb_format_migrate.dll; 主机仅加载该已知插件)
+    $pluginBuildDir = Join-Path $WorkingDirectory "build_plugin"
+    if (Test-Path $pluginBuildDir) { Remove-Item -Recurse -Force $pluginBuildDir -ErrorAction SilentlyContinue }
+    New-Item -ItemType Directory -Path $pluginBuildDir | Out-Null
+    Push-Location $pluginBuildDir
+    try {
+        Invoke-Silent -ScriptBlock { & $QtBinDir\qmake (Join-Path $WorkingDirectory "plugin\migrate_legacy\migrate.pro") "CONFIG+=release" } -ErrorMessage "qmake(插件) 失败"
+        $nmakePath2 = (Get-Command nmake -ErrorAction SilentlyContinue).Source
+        if ($nmakePath2) {
+            Invoke-Silent -ScriptBlock { & $nmakePath2 -f Makefile.Release } -ErrorMessage "nmake(插件) 失败"
+        } else {
+            Write-ErrorMsg "未找到 nmake。"
+        }
+        New-Item -ItemType Directory -Force -Path (Join-Path $ReleaseDir "format_plugins") | Out-Null
+        Copy-Item -Path (Join-Path $pluginBuildDir "release\$PluginName") -Destination (Join-Path $ReleaseDir "format_plugins\$PluginName") -Force
+        Write-Host "[信息] 已部署迁移插件 -> format_plugins\$PluginName" -ForegroundColor Cyan
+    } finally {
+        Pop-Location
     }
 } finally {
     Pop-Location

@@ -971,10 +971,12 @@ void EvaluatorCore::runGroupTask(const GroupEvalSpec &spec, const myd::cfg::Task
 		const QString flagsKey = eff.flags;
 		if (!flagExe.contains(flagsKey))
 		{
-			QString exeName = flagExe.isEmpty() ? baseExe : baseExe + QString("_%1").arg(flagExe.size() + 1);
+			// 编译失败也入缓存 (空值 = 该 flags 下不可编译), 避免逐点重复编译
+			const QString exeName = flagExe.isEmpty() ? baseExe : baseExe + QString("_%1").arg(flagExe.size() + 1);
 			QString co;
 			if (!compilePure(srcPath, flagsKey, co, exeName, true))
 			{
+				flagExe.insert(flagsKey, QString());
 				r.verdict = JudgeVerdict::CE;
 				compileOut += co + QString("  %1 [%2] CE\n").arg(contestant, task.slug);
 				pr.cases.append(r);
@@ -986,6 +988,15 @@ void EvaluatorCore::runGroupTask(const GroupEvalSpec &spec, const myd::cfg::Task
 			flagExe.insert(flagsKey, exeName);
 		}
 		const QString exeName = flagExe.value(flagsKey);
+		if (exeName.isEmpty())
+		{
+			r.verdict = JudgeVerdict::CE;
+			pr.cases.append(r);
+			completed++;
+			emit caseFinished(contestant, task.slug, tp.index - 1, JudgeVerdict::CE, 0, 0, 0, 0, 0, r.inputFile, r.ansFile, QString(), QString());
+			emit progressTick(completed, total);
+			continue;
+		}
 
 		// 用户程序 wrapper (限制变化时重编译 wrapper)
 		QString wrapperOut;

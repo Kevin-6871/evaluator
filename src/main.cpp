@@ -39,6 +39,7 @@
 #include <QSlider>
 #include <QListWidget>
 #include "selftest.hpp"
+#include "plugin.hpp"
 #include <QStackedWidget>
 #include <QSplitter>
 #include <QMessageBox>
@@ -991,7 +992,16 @@ class MicaWindow : public QMainWindow {
 				return;
 			}
 			m_currentConfig.clear(); m_currentSource = file; m_runBtn->setEnabled(false);
-			appendBriefOutput(QStringLiteral("旧格式普通项目: 需迁移插件生成 problem.jsonc 后评测 (P0 后续阶段), 当前仅只读查看\n"));
+			appendBriefOutput(QStringLiteral("旧格式普通项目: 触发迁移预览...\n"));
+			const QString migratedCfg = tryMigrateLegacy(projDir, file);
+			if (!migratedCfg.isEmpty())
+			{
+				m_currentConfig = migratedCfg; m_configIsBatch = false; m_currentSource.clear();
+				m_filePathEdit->setText(migratedCfg);
+				m_runBtn->setEnabled(true);
+				return;
+			}
+			appendBriefOutput(QStringLiteral("迁移取消/不可用, 旧项目仅只读查看\n"));
 		});
 		pathLayout->addWidget(m_filePathEdit, 1); pathLayout->addWidget(m_browseBtn);
 
@@ -1038,7 +1048,16 @@ class MicaWindow : public QMainWindow {
 			else
 			{
 				m_currentConfig.clear(); m_configIsBatch = false; m_batchBaseDir = dir; m_runBtn->setEnabled(false);
-				appendBriefOutput(QStringLiteral("旧格式批量项目: 需迁移插件生成 test.jsonc 后评测 (P0 后续阶段), 当前仅只读查看\n"));
+				appendBriefOutput(QStringLiteral("旧格式批量项目: 触发迁移预览...\n"));
+				const QString cfg = tryMigrateLegacy(dir, QString());
+				if (!cfg.isEmpty())
+				{
+					m_currentConfig = cfg; m_configIsBatch = true; m_batchBaseDir = QFileInfo(cfg).absolutePath();
+					m_batchFolderEdit->setText(m_batchBaseDir);
+					m_runBtn->setEnabled(true);
+					return;
+				}
+				appendBriefOutput(QStringLiteral("迁移取消/不可用, 旧项目仅只读查看\n"));
 			}
 		});
 		m_batchFolderRow->addWidget(batchDirLabel); m_batchFolderRow->addWidget(m_batchFolderEdit, 1); m_batchFolderRow->addWidget(m_batchBrowseBtn); m_batchFolderContainer->setVisible(false);
@@ -1174,6 +1193,34 @@ class MicaWindow : public QMainWindow {
 	}
 	
 	void openSettings() { SettingsDialog *dlg = new SettingsDialog(&m_settings, this); connect(dlg, &QDialog::finished, this, [this](int) { applySettings(); }); dlg->setAttribute(Qt::WA_DeleteOnClose); dlg->show(); }
+
+	// 旧格式项目迁移 (P0 格式插件): 调用已知迁移插件, 预览确认后原子提交
+	// 返回生成的配置路径 (空 = 未迁移); sourceFile 空 = 批量模式
+	QString tryMigrateLegacy(const QString &dir, const QString &sourceFile)
+	{
+		myd::plugin::MigratePlugin p;
+		if (!myd::plugin::loadMigratePlugin(p))
+		{
+			QMessageBox::information(this, QStringLiteral("迁移插件"), p.error);
+			return QString();
+		}
+		myd::plugin::HostContextV1 ctx;
+		ctx.parentWindow = this;
+		char errBuf[1024] = { 0 };
+		char jsonBuf[8192] = { 0 };
+		if (!p.interactiveMigrate(&ctx, dir.toUtf8().constData(), sourceFile.isEmpty() ? "" : sourceFile.toUtf8().constData(),
+								  jsonBuf, (int)sizeof(jsonBuf), errBuf, (int)sizeof(errBuf)))
+		{
+			const QString msg = QString::fromUtf8(errBuf);
+			if (!msg.isEmpty()) appendBriefOutput(QStringLiteral("迁移未完成: %1\n").arg(msg));
+			return QString();
+		}
+		const QJsonObject o = QJsonDocument::fromJson(QByteArray(jsonBuf)).object();
+		const QString cfg = o.value("configPath").toString();
+		if (cfg.isEmpty()) return QString();
+		appendBriefOutput(QStringLiteral("迁移完成: %1\n").arg(cfg));
+		return cfg;
+	}
 	
 	void openDetails() {
 		if (m_batchResultsDialog) { m_batchResultsDialog->show(); m_batchResultsDialog->raise(); m_batchResultsDialog->activateWindow(); return; }
@@ -1561,13 +1608,15 @@ int main(int argc, char *argv[])
 		const int ei = args.indexOf(QStringLiteral("--eval"));
 		if (ei >= 0 && ei + 1 < args.size())
 		{
-			const QString cfgPath = args.at(ei + 1);
-			const bool batchEval = args.contains(QStringLiteral("--batch"));
-			if (!QFileInfo::exists(cfgPath))
+		const QString cfgPath = args.at(ei + 1);
+		const bool batchEval = args.contains(QStringLiteral("--batch"));
+		if (!QFileInfo::exists(cfgPath))
 			{
 				fprintf(stderr, "config not found: %s\n", cfgPath.toUtf8().constData());
 				return 1;
 			}
+			// 无头模式自建 QCoreApplication (applicationDirPath 需要实例)
+			QCoreApplication headlessApp(argc, argv);
 			const SettingsData headlessSettings = loadSettings();
 			EvaluatorCore core(QFileInfo(QString::fromLocal8Bit(argv[0])).absolutePath());
 			core.setCompilerPath(headlessSettings.compilerPath);
@@ -1592,6 +1641,37 @@ int main(int argc, char *argv[])
 			const bool okEval = core.evaluateGroups(spec, out);
 			fprintf(stderr, "%s", out.toUtf8().constData());
 			return okEval ? 0 : 1;
+		}
+	}
+	// 无头迁移入口: QT.exe --migrate <旧目录> [旧.cpp] (非交互; E2E/脚本复现)
+	{
+		QStringList args;
+		for (int i = 1; i < argc; ++i) args.append(QString::fromLocal8Bit(argv[i]));
+		const int mi = args.indexOf(QStringLiteral("--migrate"));
+		if (mi >= 0 && mi + 1 < args.size())
+		{
+		const QString migDir = args.at(mi + 1);
+		const QString migSource = (mi + 2 < args.size()) ? args.at(mi + 2) : QString();
+		QCoreApplication headlessApp(argc, argv);
+		myd::plugin::MigratePlugin p;
+			if (!myd::plugin::loadMigratePlugin(p))
+			{
+				fprintf(stderr, "%s\n", p.error.toUtf8().constData());
+				return 1;
+			}
+			myd::plugin::HostContextV1 ctx;
+			char errBuf[1024] = { 0 };
+			char jsonBuf[8192] = { 0 };
+			const auto autoFn = (myd::plugin::FnAutoMigrate)p.library.resolve("mb_plugin_auto_migrate");
+			if (!autoFn)
+			{
+				fprintf(stderr, "插件缺 mb_plugin_auto_migrate 导出\n");
+				return 1;
+			}
+			const int rc = autoFn(&ctx, migDir.toUtf8().constData(), migSource.isEmpty() ? "" : migSource.toUtf8().constData(),
+								  jsonBuf, (int)sizeof(jsonBuf), errBuf, (int)sizeof(errBuf));
+			fprintf(stderr, "%s\n%s\n", jsonBuf, errBuf);
+			return rc == 1 ? 0 : 1;
 		}
 	}
 	QApplication app(argc, argv);
