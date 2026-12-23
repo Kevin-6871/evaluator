@@ -1,3 +1,28 @@
+# 更新说明 (2026-12-23) — P0: 新格式配置与评测结构迁移
+
+## 新格式配置 (JSONC)
+- 普通题目 problem.jsonc / 批量比赛 test.jsonc: 显式 schema (slug/流名/时限/内存/编译参数/比较模式/测试点 index 与 score/子任务)
+- 限制五级继承: 测试点 > 子任务 > 题目 > 比赛根 defaults > 应用全局; 0=不限, 编译参数整串替换
+- 分数全程十进制精确有理数 (无浮点累计), 归一化到 100, JSON 报告输出精确值; 显示小数位全局设置 (0-6) 并余数分摊保证合计恰为 100
+- 四种比较模式: Strict / IgnoreSpacesPerLine (缺省) / IgnoreWhitespace / testlib; 非 Strict 下 CRLF 与 LF 等价
+
+## testlib checker
+- comparisonMode="testlib" 启用: checker 每题每场编译一次跨测试点复用, Job Object 限时 (缺省 1s/512MB)
+- 退出码协议 (0=AC/部分分, 3=PE, 4=WA) + "# fraction" 部分分协议; partialScoreTrimming 越界截断开关
+- 内置最小 checker 协议 testlib.h, 可经全局设置指定完整版头目录
+
+## 迁移插件 (格式插件契约)
+- 首个动态 DLL 插件 mb_format_migrate: 旧格式 (单目录 / test+选手目录) → 新结构, 预览确认后原子提交 (实例锁 + staging + journal 回滚)
+- 旧文件名 @权重/*倍率 自动转换为 score; source.in/out 等流名字面量替换带预览; 无法归属数据移入 data/_unmatched/
+- 主机仅加载已知插件 (format_plugins\); 未安装时旧项目只读提示
+
+## 评测与操作
+- 判题唯一入口 evaluateGroups (配置驱动); 新增判定 PE / SKIP / ABORTED
+- "停止评测"按钮: 中止整场, 100ms 分块检查 + Job Object 连带终止全部子进程, 部分结果照常落盘并标记 status=aborted
+- 无头入口: QT.exe --eval <jsonc> [--batch] (评测) 与 QT.exe --migrate <旧目录> (脚本/CI 复现); QT.exe --selftest config 内嵌自检
+- 导出 JSON 报告 (精确分/子任务/诊断) + HTML 报告新增折叠高级诊断区; 记录 info/detail 扩展 status/configPath/scoreExact/subtask 字段
+
+---
 # 更新说明 (2026-12-16)
 
 本次更新覆盖 批量评测模式、评测记录系统、MSIX 打包、计时口径与界面体验 五方面。

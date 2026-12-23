@@ -88,6 +88,10 @@ aaa-100.in aaa_100.out    # 最多 100 组
 
 批量模式选择选手目录后逐「选手 × 题」评测；批量结果窗口右上角「导出」为复合按钮——主点击把 HTML 报告（汇总矩阵 + 分选手明细）生成到记录目录并在资源管理器中定位，下拉「另存到…」自选位置。
 
+### 新格式配置与迁移 (P0)
+
+新格式以 JSONC 描述题目与比赛：普通模式选 `problem.jsonc`（题内含测试点 index/score、子任务、比较模式、checker），批量模式选 `test.jsonc`（比赛根 defaults + tasks[] + contestants[] 名单制）。资源限制五级继承（测试点 > 子任务 > 题目 > 比赛 defaults > 全局），分数为十进制精确值并归一化到 100。比较模式：`Strict` / `IgnoreSpacesPerLine`（缺省）/ `IgnoreWhitespace` / `testlib`（checker 协议 + `# fraction` 部分分）。评测中可随时「停止评测」中止整场（终止全部子进程，部分结果照常落盘）。旧格式项目在浏览时自动触发迁移预览（首个格式插件），确认后原子迁移为新结构。完整字段表见 [docs/format-spec.md](docs/format-spec.md)；脚本化入口：`QT.exe --eval <配置> [--batch]`、`QT.exe --migrate <旧目录>`、`QT.exe --selftest config`。
+
 ## 评测记录系统
 
 每次评测（普通 / 批量）在 **数据根** `/testresult/<题名>-<6位随机>/` 自动存档：
