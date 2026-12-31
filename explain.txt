@@ -1,4 +1,9 @@
-# 更新说明 (2026-12-23) — P0: 新格式配置与评测结构迁移
+# 更新说明 (2026-12-31) — KJudger 更名, 记录格式 zstd 标准化, P0 新格式与迁移
+
+## 更名与记录格式
+- 项目更名 KJudger: 发布产物/MSIX 身份/描述字段全部同步, 远端发布包改名 KJudger.exe
+- 记录格式 .mbz 改为 .zstd (标准 zstd 流, 不兼容旧格式, 旧归档不再解压); 结束时自动压缩并删未压缩目录, 缺 libzstd.dll 保留未压缩目录并日志提示
+- 构建脚本随附 libzstd.dll 与 testlib.h 进发布目录; 设置→记录管理 双击 .zstd 回放 (自动解压到临时目录)
 
 ## 新格式配置 (JSONC)
 - 普通题目 problem.jsonc / 批量比赛 test.jsonc: 显式 schema (slug/流名/时限/内存/编译参数/比较模式/测试点 index 与 score/子任务)
